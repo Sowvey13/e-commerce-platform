@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 import {
   addToCart,
   cancelOrder,
@@ -75,7 +75,6 @@ export default function App() {
       const cartData = await getCart();
       setCartItems(extractCartItems(cartData));
     } catch {
-      // İlk açılışta boş sepet veya token yoksa sessiz geç
     }
   }
 
@@ -119,7 +118,6 @@ export default function App() {
         const categoryList = await getCategories();
         setCategories(categoryList);
       } catch {
-        // Kategori listesi gelmezse boş bırak
       }
 
       const currentUser = await getCurrentUser();
@@ -390,7 +388,7 @@ export default function App() {
   };
 
   return (
-    <BrowserRouter>
+    <>
       <NavBar
         cartCount={cartCount}
         user={user}
@@ -489,6 +487,6 @@ export default function App() {
           }
         />
       </Routes>
-    </BrowserRouter>
+    </>
   );
 }

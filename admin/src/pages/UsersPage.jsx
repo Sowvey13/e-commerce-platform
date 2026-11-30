@@ -1,6 +1,7 @@
 function formatOrderStatus(status) {
   const normalized = String(status || '').toLowerCase();
   if (normalized === 'paid') return 'Ödendi (paid)';
+  if (normalized === 'processing') return 'Hazırlanıyor (processing)';
   if (normalized === 'shipped') return 'Kargolandı (shipped)';
   if (normalized === 'delivered') return 'Teslim Edildi (delivered)';
   if (normalized === 'cancelled' || normalized === 'canceled') {
@@ -19,9 +20,13 @@ function formatDate(rawDate) {
   });
 }
 
-function isActiveOrder(status) {
+function isTerminalStatus(status) {
   const normalized = String(status || '').toLowerCase();
-  return !['delivered', 'cancelled', 'canceled'].includes(normalized);
+  return ['delivered', 'cancelled', 'canceled'].includes(normalized);
+}
+
+function isActiveOrder(status) {
+  return !isTerminalStatus(status);
 }
 
 function OrderCard({ order, updatingOrderId, onUpdateOrderStatus }) {
@@ -34,6 +39,7 @@ function OrderCard({ order, updatingOrderId, onUpdateOrderStatus }) {
       ? order.order_items
       : [];
   const isUpdating = updatingOrderId === order.id;
+  const isLocked = isTerminalStatus(status);
 
   return (
     <div
@@ -74,7 +80,7 @@ function OrderCard({ order, updatingOrderId, onUpdateOrderStatus }) {
               const unitPrice = item.unit_price;
               return (
                 <div key={item.id ?? idx}>
-                  • {name} × {qty}
+                  - {name} × {qty}
                   {unitPrice !== undefined ? ` (${unitPrice} TL)` : ''}
                 </div>
               );
@@ -84,19 +90,36 @@ function OrderCard({ order, updatingOrderId, onUpdateOrderStatus }) {
       </div>
 
       {onUpdateOrderStatus && (
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <select
-            value={status}
-            disabled={isUpdating}
-            onChange={(e) => onUpdateOrderStatus(order.id, e.target.value)}
-          >
-            <option value="pending">pending</option>
-            <option value="paid">paid</option>
-            <option value="shipped">shipped</option>
-            <option value="delivered">delivered</option>
-            <option value="cancelled">cancelled</option>
-          </select>
-          {isUpdating && <span className="item-meta">Güncelleniyor...</span>}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-end',
+            gap: '4px',
+          }}
+        >
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <select
+              value={status}
+              disabled={isUpdating || isLocked}
+              onChange={(e) => onUpdateOrderStatus(order.id, e.target.value)}
+            >
+              <option value="pending">pending</option>
+              <option value="paid">paid</option>
+              <option value="processing">processing</option>
+              <option value="shipped">shipped</option>
+              <option value="delivered">delivered</option>
+              <option value="cancelled">cancelled</option>
+            </select>
+            {isUpdating && <span className="item-meta">Güncelleniyor...</span>}
+          </div>
+          {isLocked ? (
+            <span className="item-meta">Son durum — değiştirilemez</span>
+          ) : (
+            <span className="item-meta">
+              Not: cancelled seçilirse stok iade edilir.
+            </span>
+          )}
         </div>
       )}
     </div>

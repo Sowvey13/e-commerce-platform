@@ -12,12 +12,12 @@ function getStatusMeta(status) {
     };
   }
 
-  if (normalized === 'cancelled' || normalized === 'canceled') {
+  if (normalized === 'processing') {
     return {
-      label: 'İptal Edildi • cancelled',
-      bg: 'rgba(239, 68, 68, 0.14)',
-      border: 'rgba(239, 68, 68, 0.35)',
-      color: '#f87171',
+      label: 'Hazırlanıyor • processing',
+      bg: 'rgba(168, 85, 247, 0.14)',
+      border: 'rgba(168, 85, 247, 0.35)',
+      color: '#c084fc',
     };
   }
 
@@ -27,6 +27,24 @@ function getStatusMeta(status) {
       bg: 'rgba(59, 130, 246, 0.14)',
       border: 'rgba(59, 130, 246, 0.35)',
       color: '#60a5fa',
+    };
+  }
+
+  if (normalized === 'delivered') {
+    return {
+      label: 'Teslim Edildi • delivered',
+      bg: 'rgba(34, 197, 94, 0.14)',
+      border: 'rgba(34, 197, 94, 0.35)',
+      color: '#4ade80',
+    };
+  }
+
+  if (normalized === 'cancelled' || normalized === 'canceled') {
+    return {
+      label: 'İptal Edildi • cancelled',
+      bg: 'rgba(239, 68, 68, 0.14)',
+      border: 'rgba(239, 68, 68, 0.35)',
+      color: '#f87171',
     };
   }
 

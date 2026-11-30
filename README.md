@@ -43,8 +43,8 @@ Tüm adımlar proje ana dizininden (`e-commerce-platform`) başlatılır:
 ## Yerel Geliştirme Adresleri
 
 - **Backend API:** `http://localhost`
-- **Storefront:** `http://localhost:5175` *(veya terminaldeki `npm run dev` çıktısında belirtilen port)*
-- **Admin Panel:** `http://localhost:5174` *(veya terminaldeki `npm run dev` çıktısında belirtilen port)*
+- **Storefront:** `http://localhost:5174` *(veya terminaldeki `npm run dev` çıktısında belirtilen port)*
+- **Admin Panel:** `http://localhost:5175` *(veya terminaldeki `npm run dev` çıktısında belirtilen port)*
 
 ## Örnek Seed Kullanıcıları
 
@@ -54,4 +54,4 @@ Tüm adımlar proje ana dizininden (`e-commerce-platform`) başlatılır:
 ## Testleri Çalıştırma
 
 - `cd e-commerce-api`
-- `php artisan test` (veya Docker ortamında `./vendor/bin/sail artisan test`)
+- `./vendor/bin/sail artisan test` *(veya yerel ortamda `php artisan test`)*
