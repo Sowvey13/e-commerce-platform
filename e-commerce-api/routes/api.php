@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AddressController;
 use App\Http\Controllers\Api\V1\AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BlogPostController;
+use App\Http\Controllers\Api\V1\CampaignBannerController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CouponController;
@@ -45,6 +46,11 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::patch('/pages/{id}', [StaticPageController::class, 'update'])->middleware('admin');
     Route::delete('/pages/{id}', [StaticPageController::class, 'destroy'])->middleware('admin');
 
+    Route::get('/admin/banners', [CampaignBannerController::class, 'adminIndex'])->middleware('admin');
+    Route::post('/banners', [CampaignBannerController::class, 'store'])->middleware('admin');
+    Route::patch('/banners/{id}', [CampaignBannerController::class, 'update'])->middleware('admin');
+    Route::delete('/banners/{id}', [CampaignBannerController::class, 'destroy'])->middleware('admin');
+
     Route::apiResource('orders', OrderController::class)->only(['index', 'show', 'store']);
     Route::patch('/orders/{id}/cancel', [OrderController::class, 'cancel']);
     Route::post('/orders/{id}/pay', [OrderController::class, 'pay']);
@@ -69,6 +75,8 @@ Route::prefix('v1')->group(function () {
 
     Route::get('/pages', [StaticPageController::class, 'index']);
     Route::get('/pages/{slug}', [StaticPageController::class, 'show']);
+
+    Route::get('/banners', [CampaignBannerController::class, 'index']);
 
     Route::get('/coupons', [CouponController::class, 'index']);
     Route::post('/coupons/preview', [CouponController::class, 'preview']);
