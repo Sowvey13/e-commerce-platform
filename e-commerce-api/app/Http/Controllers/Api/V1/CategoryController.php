@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreCategoryRequest;
+use App\Http\Requests\UpdateCategoryRequest;
 use App\Http\Resources\CategoryResource;
 use App\Services\CategoryService;
 use App\Traits\ApiResponse;
@@ -35,27 +37,17 @@ class CategoryController extends Controller
         }
     }
 
-    public function store(Request $request)
+    public function store(StoreCategoryRequest $request)
     {
-        $validatedData = $request->validate([
-            'name'      => 'required|string|max:255',
-            'parent_id' => 'nullable|integer|exists:categories,id',
-        ]);
-
-        $category = $this->categoryService->create($validatedData);
+        $category = $this->categoryService->create($request->validated());
 
         return $this->success(new CategoryResource($category), 'Kategori başarıyla oluşturuldu.', 201);
     }
 
-    public function update(Request $request, $id)
+    public function update(UpdateCategoryRequest $request, $id)
     {
-        $validatedData = $request->validate([
-            'name'      => 'sometimes|required|string|max:255',
-            'parent_id' => 'nullable|sometimes|integer|exists:categories,id',
-        ]);
-
         try {
-            $category = $this->categoryService->update($id, $validatedData);
+            $category = $this->categoryService->update($id, $request->validated());
 
             return $this->success(new CategoryResource($category), 'Kategori başarıyla güncellendi.');
         } catch (ModelNotFoundException $e) {

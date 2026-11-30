@@ -47,12 +47,15 @@ class CouponController extends Controller
         $validated = $request->validate([
             'subtotal'    => 'required|numeric|min:0',
             'coupon_code' => 'nullable|string|max:50',
+            'code'        => 'nullable|string|max:50',
         ]);
 
         $subtotal = round((float) $validated['subtotal'], 2);
+        $rawCode = $validated['coupon_code'] ?? $validated['code'] ?? null;
 
         try {
-            $result = $this->couponService->evaluate($validated['coupon_code'] ?? null, $subtotal, false);
+            $userId = $request->user()?->id;
+            $result = $this->couponService->evaluate($rawCode, $subtotal, false, $userId);
             $discount = $result['discount_amount'];
             $discountedSubtotal = max(0.0, round($subtotal - $discount, 2));
 

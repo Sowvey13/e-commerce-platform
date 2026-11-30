@@ -121,8 +121,7 @@ class StorefrontExtendedModulesTest extends TestCase
                 'code'     => 'BITMIS20',
                 'subtotal' => 400,
             ])
-            ->assertOk()
-            ->assertJsonPath('data.discount_amount', 0);
+            ->assertStatus(422);
     }
 
     public function test_product_reviews_enforce_rating_bounds_and_aggregate_average(): void

@@ -34,41 +34,44 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::post('/products/{productId}/reviews', [ProductReviewController::class, 'store']);
     Route::delete('/products/{productId}/reviews', [ProductReviewController::class, 'destroy']);
 
-    Route::post('/coupons', [CouponController::class, 'store'])->middleware('admin');
+    Route::middleware('admin')->group(function () {
+        Route::apiResource('products', ProductController::class)->only(['store', 'update', 'destroy']);
+        Route::apiResource('categories', CategoryController::class)->only(['store', 'update', 'destroy']);
 
-    Route::get('/admin/posts', [BlogPostController::class, 'adminIndex'])->middleware('admin');
-    Route::post('/posts', [BlogPostController::class, 'store'])->middleware('admin');
-    Route::patch('/posts/{id}', [BlogPostController::class, 'update'])->middleware('admin');
-    Route::delete('/posts/{id}', [BlogPostController::class, 'destroy'])->middleware('admin');
+        Route::post('/coupons', [CouponController::class, 'store']);
 
-    Route::get('/admin/pages', [StaticPageController::class, 'adminIndex'])->middleware('admin');
-    Route::post('/pages', [StaticPageController::class, 'store'])->middleware('admin');
-    Route::patch('/pages/{id}', [StaticPageController::class, 'update'])->middleware('admin');
-    Route::delete('/pages/{id}', [StaticPageController::class, 'destroy'])->middleware('admin');
+        Route::get('/admin/posts', [BlogPostController::class, 'adminIndex']);
+        Route::post('/posts', [BlogPostController::class, 'store']);
+        Route::patch('/posts/{id}', [BlogPostController::class, 'update']);
+        Route::delete('/posts/{id}', [BlogPostController::class, 'destroy']);
 
-    Route::get('/admin/banners', [CampaignBannerController::class, 'adminIndex'])->middleware('admin');
-    Route::post('/banners', [CampaignBannerController::class, 'store'])->middleware('admin');
-    Route::patch('/banners/{id}', [CampaignBannerController::class, 'update'])->middleware('admin');
-    Route::delete('/banners/{id}', [CampaignBannerController::class, 'destroy'])->middleware('admin');
+        Route::get('/admin/pages', [StaticPageController::class, 'adminIndex']);
+        Route::post('/pages', [StaticPageController::class, 'store']);
+        Route::patch('/pages/{id}', [StaticPageController::class, 'update']);
+        Route::delete('/pages/{id}', [StaticPageController::class, 'destroy']);
+
+        Route::get('/admin/banners', [CampaignBannerController::class, 'adminIndex']);
+        Route::post('/banners', [CampaignBannerController::class, 'store']);
+        Route::patch('/banners/{id}', [CampaignBannerController::class, 'update']);
+        Route::delete('/banners/{id}', [CampaignBannerController::class, 'destroy']);
+
+        Route::patch('/orders/{id}/status', [OrderController::class, 'updateStatus']);
+
+        Route::get('/admin/users', [AdminUserController::class, 'index']);
+        Route::get('/admin/users/{id}/orders', [AdminUserController::class, 'orders']);
+    });
 
     Route::apiResource('orders', OrderController::class)->only(['index', 'show', 'store']);
     Route::patch('/orders/{id}/cancel', [OrderController::class, 'cancel']);
     Route::post('/orders/{id}/pay', [OrderController::class, 'pay']);
-    Route::patch('/orders/{id}/status', [OrderController::class, 'updateStatus'])
-        ->middleware('admin');
 
     Route::post('/cart/merge', [CartController::class, 'merge']);
-
-    Route::get('/admin/users', [AdminUserController::class, 'index'])
-        ->middleware('admin');
-    Route::get('/admin/users/{id}/orders', [AdminUserController::class, 'orders'])
-        ->middleware('admin');
 });
 
 Route::prefix('v1')->group(function () {
-    Route::apiResource('products', ProductController::class);
+    Route::apiResource('products', ProductController::class)->only(['index', 'show']);
     Route::get('/products/{productId}/reviews', [ProductReviewController::class, 'index']);
-    Route::apiResource('categories', CategoryController::class);
+    Route::apiResource('categories', CategoryController::class)->only(['index', 'show']);
 
     Route::get('/posts', [BlogPostController::class, 'index']);
     Route::get('/posts/{slug}', [BlogPostController::class, 'show']);

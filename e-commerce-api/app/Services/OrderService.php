@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\OrderCreatedMail;
 use App\Models\Address;
 use App\Models\Cart;
 use App\Models\Order;
@@ -11,6 +12,7 @@ use App\Services\Shipping\FreeAboveThresholdShippingStrategy;
 use App\Services\Shipping\ShippingCalculator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 
 class OrderService
 {
@@ -144,7 +146,17 @@ class OrderService
             $cart->items()->delete();
             $cart->delete();
 
-            return $order->load('items.product', 'address');
+            $loadedOrder = $order->load('items.product', 'address', 'user');
+
+            if ($loadedOrder->user?->email) {
+                try {
+                    Mail::to($loadedOrder->user->email)->queue(new OrderCreatedMail($loadedOrder));
+                } catch (\Throwable) {
+                    // Mail sürücüsü veya kuyruk ortamı hazır değilse sipariş akışını kesmez
+                }
+            }
+
+            return $loadedOrder;
         });
     }
 
