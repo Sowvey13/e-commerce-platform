@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\CouponController;
 use App\Http\Controllers\Api\V1\FavoriteController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\ProductController;
+use App\Http\Controllers\Api\V1\ProductReviewController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +27,9 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::post('/favorites', [FavoriteController::class, 'store']);
     Route::delete('/favorites/{productId}', [FavoriteController::class, 'destroy']);
     Route::post('/favorites/{productId}/move-to-cart', [FavoriteController::class, 'moveToCart']);
+
+    Route::post('/products/{productId}/reviews', [ProductReviewController::class, 'store']);
+    Route::delete('/products/{productId}/reviews', [ProductReviewController::class, 'destroy']);
 
     Route::post('/coupons', [CouponController::class, 'store'])->middleware('admin');
 
@@ -45,6 +49,7 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
 
 Route::prefix('v1')->group(function () {
     Route::apiResource('products', ProductController::class);
+    Route::get('/products/{productId}/reviews', [ProductReviewController::class, 'index']);
     Route::apiResource('categories', CategoryController::class);
 
     Route::get('/coupons', [CouponController::class, 'index']);
