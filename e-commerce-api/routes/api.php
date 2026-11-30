@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AddressController;
 use App\Http\Controllers\Api\V1\AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BlogPostController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CouponController;
@@ -33,6 +34,11 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
 
     Route::post('/coupons', [CouponController::class, 'store'])->middleware('admin');
 
+    Route::get('/admin/posts', [BlogPostController::class, 'adminIndex'])->middleware('admin');
+    Route::post('/posts', [BlogPostController::class, 'store'])->middleware('admin');
+    Route::patch('/posts/{id}', [BlogPostController::class, 'update'])->middleware('admin');
+    Route::delete('/posts/{id}', [BlogPostController::class, 'destroy'])->middleware('admin');
+
     Route::apiResource('orders', OrderController::class)->only(['index', 'show', 'store']);
     Route::patch('/orders/{id}/cancel', [OrderController::class, 'cancel']);
     Route::post('/orders/{id}/pay', [OrderController::class, 'pay']);
@@ -51,6 +57,9 @@ Route::prefix('v1')->group(function () {
     Route::apiResource('products', ProductController::class);
     Route::get('/products/{productId}/reviews', [ProductReviewController::class, 'index']);
     Route::apiResource('categories', CategoryController::class);
+
+    Route::get('/posts', [BlogPostController::class, 'index']);
+    Route::get('/posts/{slug}', [BlogPostController::class, 'show']);
 
     Route::get('/coupons', [CouponController::class, 'index']);
     Route::post('/coupons/preview', [CouponController::class, 'preview']);
