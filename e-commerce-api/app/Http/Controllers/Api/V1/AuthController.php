@@ -7,69 +7,46 @@ use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
 use App\Http\Requests\UpdateProfileRequest;
 use App\Http\Resources\UserResource;
-use App\Models\User;
+use App\Services\AuthService;
 use App\Traits\ApiResponse;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
     use ApiResponse;
 
+    public function __construct(
+        private readonly AuthService $authService
+    ) {}
+
     public function register(RegisterRequest $request)
     {
-        $validatedData = $request->validated();
-
-        $user = User::create([
-            'name'     => $validatedData['name'],
-            'email'    => $validatedData['email'],
-            'password' => Hash::make($validatedData['password']),
-            'role'     => 'customer',
-        ]);
-
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $result = $this->authService->register($request->validated());
 
         return $this->success([
-            'user'  => new UserResource($user),
-            'token' => $token,
+            'user'  => new UserResource($result['user']),
+            'token' => $result['token'],
         ], 'Kayıt başarıyla oluşturuldu.', 201);
     }
 
     public function login(LoginRequest $request)
     {
-        $validatedData = $request->validated();
+        try {
+            $result = $this->authService->login($request->validated());
 
-        if (!Auth::attempt($validatedData)) {
-            return $this->error('Girdiğiniz bilgiler hatalı.', 401);
+            return $this->success([
+                'user'  => new UserResource($result['user']),
+                'token' => $result['token'],
+            ], 'Giriş başarıyla yapıldı.', 200);
+        } catch (AuthenticationException $e) {
+            return $this->error($e->getMessage(), 401);
         }
-
-        /** @var User $user */
-        $user = Auth::user();
-        $token = $user->createToken('auth_token')->plainTextToken;
-
-        return $this->success([
-            'user'  => new UserResource($user),
-            'token' => $token,
-        ], 'Giriş başarıyla yapıldı.', 200);
     }
 
     public function logout(Request $request)
     {
-        $user = $request->user();
-        $token = $user?->currentAccessToken();
-
-        if ($token) {
-            if (method_exists($token, 'delete')) {
-                $token->delete();
-            } elseif ($user && isset($token->id)) {
-                $user->tokens()->where('id', $token->id)->delete();
-            }
-        }
+        $this->authService->logout($request->user());
 
         return $this->success(null, 'Çıkış başarıyla yapıldı.');
     }
@@ -80,23 +57,7 @@ class AuthController extends Controller
             'email' => 'required|email|exists:users,email',
         ]);
 
-        $plainToken = Str::random(64);
-
-        DB::table('password_reset_tokens')->updateOrInsert(
-            ['email' => $validated['email']],
-            [
-                'token'      => Hash::make($plainToken),
-                'created_at' => Carbon::now(),
-            ]
-        );
-
-        Mail::raw(
-            "Şifre sıfırlama kodunuz / token'ınız:\n\n{$plainToken}\n\nBu kod 60 dakika geçerlidir.",
-            function ($message) use ($validated) {
-                $message->to($validated['email'])
-                    ->subject('Şifre Sıfırlama Talebi');
-            }
-        );
+        $this->authService->sendPasswordResetCode($validated['email']);
 
         return $this->success(
             null,
@@ -112,40 +73,25 @@ class AuthController extends Controller
             'password' => 'required|string|min:6|confirmed',
         ]);
 
-        $record = DB::table('password_reset_tokens')
-            ->where('email', $validated['email'])
-            ->first();
+        try {
+            $this->authService->resetPassword(
+                $validated['email'],
+                $validated['token'],
+                $validated['password']
+            );
 
-        if (!$record || !Hash::check($validated['token'], $record->token)) {
-            return $this->error('Geçersiz veya hatalı şifre sıfırlama kodu.', 400);
+            return $this->success(null, 'Şifreniz başarıyla güncellendi. Lütfen tekrar giriş yapın.');
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return $this->error($e->getMessage(), 400);
         }
-
-        $isExpired = Carbon::parse($record->created_at)->addMinutes(60)->isPast();
-        if ($isExpired) {
-            DB::table('password_reset_tokens')->where('email', $validated['email'])->delete();
-            return $this->error('Şifre sıfırlama kodunun süresi dolmuş.', 400);
-        }
-
-        $user = User::where('email', $validated['email'])->firstOrFail();
-        $user->update([
-            'password' => Hash::make($validated['password']),
-        ]);
-
-        DB::table('password_reset_tokens')->where('email', $validated['email'])->delete();
-        $user->tokens()->delete();
-
-        return $this->success(null, 'Şifreniz başarıyla güncellendi. Lütfen tekrar giriş yapın.');
     }
 
     public function updateProfile(UpdateProfileRequest $request)
     {
-        $user = $request->user();
-        $validated = $request->validated();
-
-        $user->update($validated);
+        $updatedUser = $this->authService->updateProfile($request->user(), $request->validated());
 
         return $this->success([
-            'user' => new UserResource($user->fresh()),
+            'user' => new UserResource($updatedUser),
         ], 'Profil bilgileri güncellendi.');
     }
 }
