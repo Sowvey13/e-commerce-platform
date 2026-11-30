@@ -28,15 +28,17 @@ class CartController extends Controller
     public function store(Request $request)
     {
         $validatedData = $request->validate([
-            'product_id' => 'required|integer|exists:products,id',
-            'quantity'   => 'required|integer|min:1',
+            'product_id'         => 'required_without:product_variant_id|nullable|integer|exists:products,id',
+            'product_variant_id' => 'nullable|integer|exists:product_variants,id',
+            'quantity'           => 'required|integer|min:1',
         ]);
 
         try {
             $payload = $this->cartService->addItem(
                 $request,
-                (int) $validatedData['product_id'],
-                (int) $validatedData['quantity']
+                isset($validatedData['product_id']) ? (int) $validatedData['product_id'] : null,
+                (int) $validatedData['quantity'],
+                isset($validatedData['product_variant_id']) ? (int) $validatedData['product_variant_id'] : null
             );
 
             return $this->success($payload, 'Ürün sepete başarıyla eklendi.', 201);

@@ -15,4 +15,14 @@ class Product extends Model
     {
         return $this->belongsTo(Category::class);
     }
+
+    public function variants()
+    {
+        return $this->hasMany(ProductVariant::class);
+    }
+
+    public function defaultVariant()
+    {
+        return $this->hasOne(ProductVariant::class)->where('is_default', true);
+    }
 }

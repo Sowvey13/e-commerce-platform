@@ -6,6 +6,7 @@ use App\Models\Address;
 use App\Models\Cart;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -63,24 +64,45 @@ class OrderService
                     throw new \RuntimeException('Sepetteki bir ürün artık satışta değil.');
                 }
 
-                if ($product->stock < $item->quantity) {
+                $variant = null;
+                if ($item->product_variant_id) {
+                    $variant = ProductVariant::lockForUpdate()->find($item->product_variant_id);
+                } else {
+                    $variant = ProductVariant::where('product_id', $product->id)
+                        ->orderByDesc('is_default')
+                        ->lockForUpdate()
+                        ->first();
+                }
+
+                $stockTarget = $variant ?? $product;
+                $label = $variant ? "{$product->name} ({$variant->name})" : $product->name;
+
+                if ($stockTarget->stock < $item->quantity) {
                     throw new \RuntimeException(
-                        "'{$product->name}' ürünü için yeterli stok bulunmuyor."
+                        "'{$label}' için yeterli stok bulunmuyor."
                     );
                 }
 
-                $unitPrice = (float) $product->price;
+                $unitPrice = $variant ? (float) $variant->price : (float) $product->price;
                 $lineTotal = round($unitPrice * $item->quantity, 2);
                 $totalAmount = round($totalAmount + $lineTotal, 2);
 
                 $orderItemsPayload[] = [
-                    'product_id'   => $product->id,
-                    'product_name' => $product->name,
-                    'unit_price'   => $unitPrice,
-                    'quantity'     => $item->quantity,
+                    'product_id'         => $product->id,
+                    'product_variant_id' => $variant?->id,
+                    'product_name'       => $product->name,
+                    'variant_name'       => $variant?->name,
+                    'variant_options'    => $variant?->options ? json_encode($variant->options) : null,
+                    'unit_price'         => $unitPrice,
+                    'quantity'           => $item->quantity,
+                    'line_total'         => $lineTotal,
                 ];
 
-                $product->decrement('stock', $item->quantity);
+                $stockTarget->decrement('stock', $item->quantity);
+
+                if ($variant && $product->variants()->count() === 1 && $variant->is_default) {
+                    $product->update(['stock' => max(0, (int) $variant->fresh()->stock)]);
+                }
             }
 
             $order = Order::create([
@@ -202,8 +224,20 @@ class OrderService
     private function restoreStock(Order $order): void
     {
         foreach ($order->items as $item) {
-            $product = Product::lockForUpdate()->find($item->product_id);
+            $variant = $item->product_variant_id
+                ? ProductVariant::lockForUpdate()->find($item->product_variant_id)
+                : null;
 
+            if ($variant) {
+                $variant->increment('stock', $item->quantity);
+                $product = Product::lockForUpdate()->find($item->product_id);
+                if ($product && $product->variants()->count() === 1 && $variant->is_default) {
+                    $product->update(['stock' => (int) $variant->fresh()->stock]);
+                }
+                continue;
+            }
+
+            $product = Product::lockForUpdate()->find($item->product_id);
             if ($product) {
                 $product->increment('stock', $item->quantity);
             }

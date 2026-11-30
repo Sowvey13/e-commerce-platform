@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -24,7 +25,7 @@ class CartService
         $userId = $this->currentUserId($request);
 
         if ($userId) {
-            $cart = Cart::with('items.product')
+            $cart = Cart::with(['items.product', 'items.variant'])
                 ->where('user_id', $userId)
                 ->first();
 
@@ -33,7 +34,7 @@ class CartService
                     'user_id'     => $userId,
                     'guest_token' => null,
                 ]);
-                $cart->load('items.product');
+                $cart->load(['items.product', 'items.variant']);
             }
 
             return [$cart, null];
@@ -42,7 +43,7 @@ class CartService
         $guestToken = $request->header('X-Cart-Token');
 
         if ($guestToken) {
-            $cart = Cart::with('items.product')
+            $cart = Cart::with(['items.product', 'items.variant'])
                 ->where('guest_token', $guestToken)
                 ->first();
 
@@ -51,7 +52,7 @@ class CartService
                     'user_id'     => null,
                     'guest_token' => $guestToken,
                 ]);
-                $cart->load('items.product');
+                $cart->load(['items.product', 'items.variant']);
             }
 
             return [$cart, $guestToken];
@@ -63,7 +64,7 @@ class CartService
                 'user_id'     => null,
                 'guest_token' => $newToken,
             ]);
-            $cart->load('items.product');
+            $cart->load(['items.product', 'items.variant']);
 
             return [$cart, $newToken];
         }
@@ -88,47 +89,56 @@ class CartService
         return $this->formatPayload($cart, $guestToken ?? $cart->guest_token);
     }
 
-    public function addItem(Request $request, int $productId, int $quantity): array
+    public function addItem(Request $request, ?int $productId, int $quantity, ?int $variantId = null): array
     {
         [$cart, $token] = $this->resolveCart($request, true);
 
-        DB::transaction(function () use ($cart, $productId, $quantity) {
-            $product = Product::lockForUpdate()->find($productId);
-
-            if (!$product || (isset($product->is_active) && !$product->is_active)) {
-                throw new \RuntimeException('Bu ürün şu anda satışta değil.');
-            }
+        DB::transaction(function () use ($cart, $productId, $quantity, $variantId) {
+            [$product, $variant] = $this->resolveProductAndVariantForUpdate($productId, $variantId);
 
             $cartItem = CartItem::where('cart_id', $cart->id)
-                ->where('product_id', $product->id)
+                ->where(function ($q) use ($variant, $product) {
+                    if ($variant) {
+                        $q->where('product_variant_id', $variant->id);
+                    } else {
+                        $q->where('product_id', $product->id);
+                    }
+                })
                 ->lockForUpdate()
                 ->first();
 
             $newQuantity = ($cartItem ? $cartItem->quantity : 0) + $quantity;
+            $availableStock = $this->availableStock($product, $variant);
 
-            if ($product->stock < $newQuantity) {
+            if ($availableStock < $newQuantity) {
+                $label = $variant ? "{$product->name} ({$variant->name})" : $product->name;
                 throw new \RuntimeException(
-                    "'{$product->name}' ürünü için yeterli stok bulunmuyor. (Mevcut stok: {$product->stock})"
+                    "'{$label}' için yeterli stok bulunmuyor. (Mevcut stok: {$availableStock})"
                 );
             }
 
             if ($cartItem) {
-                $cartItem->update(['quantity' => $newQuantity]);
+                $cartItem->update([
+                    'product_id'         => $product->id,
+                    'product_variant_id' => $variant?->id,
+                    'quantity'           => $newQuantity,
+                ]);
             } else {
                 CartItem::create([
-                    'cart_id'    => $cart->id,
-                    'product_id' => $product->id,
-                    'quantity'   => $quantity,
+                    'cart_id'            => $cart->id,
+                    'product_id'         => $product->id,
+                    'product_variant_id' => $variant?->id,
+                    'quantity'           => $quantity,
                 ]);
             }
         });
 
-        $cart->load('items.product');
+        $cart->load(['items.product', 'items.variant']);
 
         return $this->formatPayload($cart, $token ?? $cart->guest_token);
     }
 
-    public function updateItemQuantity(Request $request, int|string $productId, int $quantity): array
+    public function updateItemQuantity(Request $request, int|string $itemOrProductId, int $quantity): array
     {
         [$cart, $token] = $this->resolveCart($request, false);
 
@@ -136,37 +146,36 @@ class CartService
             throw new \DomainException('Sepet bulunamadı.');
         }
 
-        DB::transaction(function () use ($cart, $productId, $quantity) {
-            $cartItem = CartItem::where('cart_id', $cart->id)
-                ->where('product_id', $productId)
-                ->lockForUpdate()
-                ->first();
+        DB::transaction(function () use ($cart, $itemOrProductId, $quantity) {
+            $cartItem = $this->findCartItemForUpdate($cart->id, $itemOrProductId);
 
             if (!$cartItem) {
                 throw new \DomainException('Sepette böyle bir ürün bulunamadı.');
             }
 
-            $product = Product::lockForUpdate()->find($productId);
+            [$product, $variant] = $this->resolveProductAndVariantForUpdate(
+                $cartItem->product_id,
+                $cartItem->product_variant_id
+            );
 
-            if (!$product || (isset($product->is_active) && !$product->is_active)) {
-                throw new \RuntimeException('Bu ürün şu anda satışta değil.');
-            }
+            $availableStock = $this->availableStock($product, $variant);
 
-            if ($product->stock < $quantity) {
+            if ($availableStock < $quantity) {
+                $label = $variant ? "{$product->name} ({$variant->name})" : $product->name;
                 throw new \RuntimeException(
-                    "'{$product->name}' ürünü için yeterli stok bulunmuyor. (Mevcut stok: {$product->stock})"
+                    "'{$label}' için yeterli stok bulunmuyor. (Mevcut stok: {$availableStock})"
                 );
             }
 
             $cartItem->update(['quantity' => $quantity]);
         });
 
-        $cart->load('items.product');
+        $cart->load(['items.product', 'items.variant']);
 
         return $this->formatPayload($cart, $token ?? $cart->guest_token);
     }
 
-    public function removeItem(Request $request, int|string $productId): array
+    public function removeItem(Request $request, int|string $itemOrProductId): array
     {
         [$cart, $token] = $this->resolveCart($request, false);
 
@@ -175,7 +184,10 @@ class CartService
         }
 
         $cartItem = CartItem::where('cart_id', $cart->id)
-            ->where('product_id', $productId)
+            ->where(function ($q) use ($itemOrProductId) {
+                $q->where('product_variant_id', $itemOrProductId)
+                    ->orWhere('product_id', $itemOrProductId);
+            })
             ->first();
 
         if (!$cartItem) {
@@ -183,18 +195,18 @@ class CartService
         }
 
         $cartItem->delete();
-        $cart->load('items.product');
+        $cart->load(['items.product', 'items.variant']);
 
         return $this->formatPayload($cart, $token ?? $cart->guest_token);
     }
 
     public function mergeGuestCart(int $userId, string $guestToken): array
     {
-        $guestCart = Cart::with('items.product')
+        $guestCart = Cart::with(['items.product', 'items.variant'])
             ->where('guest_token', $guestToken)
             ->first();
 
-        $userCart = Cart::with('items.product')
+        $userCart = Cart::with(['items.product', 'items.variant'])
             ->where('user_id', $userId)
             ->first();
 
@@ -210,7 +222,7 @@ class CartService
                 ]);
             }
 
-            $userCart->load('items.product');
+            $userCart->load(['items.product', 'items.variant']);
 
             return $this->formatPayload($userCart, null);
         }
@@ -221,37 +233,44 @@ class CartService
                 'guest_token' => null,
             ]);
 
-            $guestCart->load('items.product');
+            $guestCart->load(['items.product', 'items.variant']);
 
             return $this->formatPayload($guestCart, null);
         }
 
         DB::transaction(function () use ($guestCart, $userCart) {
             foreach ($guestCart->items as $guestItem) {
-                $product = Product::lockForUpdate()->find($guestItem->product_id);
+                [$product, $variant] = $this->resolveProductAndVariantForUpdate(
+                    $guestItem->product_id,
+                    $guestItem->product_variant_id
+                );
 
-                if (!$product || (isset($product->is_active) && !$product->is_active)) {
-                    continue;
-                }
-
-                if ($product->stock < 1) {
+                $stockLimit = $this->availableStock($product, $variant);
+                if ($stockLimit < 1) {
                     continue;
                 }
 
                 $userItem = $userCart->items()
-                    ->where('product_id', $guestItem->product_id)
+                    ->where(function ($q) use ($variant, $product) {
+                        if ($variant) {
+                            $q->where('product_variant_id', $variant->id);
+                        } else {
+                            $q->where('product_id', $product->id);
+                        }
+                    })
                     ->lockForUpdate()
                     ->first();
 
                 $desiredQuantity = ($userItem ? $userItem->quantity : 0) + $guestItem->quantity;
-                $finalQuantity = min($desiredQuantity, $product->stock);
+                $finalQuantity = min($desiredQuantity, $stockLimit);
 
                 if ($userItem) {
                     $userItem->update(['quantity' => $finalQuantity]);
                 } else {
                     $userCart->items()->create([
-                        'product_id' => $guestItem->product_id,
-                        'quantity'   => $finalQuantity,
+                        'product_id'         => $product->id,
+                        'product_variant_id' => $variant?->id,
+                        'quantity'           => $finalQuantity,
                     ]);
                 }
             }
@@ -260,9 +279,62 @@ class CartService
             $guestCart->delete();
         });
 
-        $userCart->load('items.product');
+        $userCart->load(['items.product', 'items.variant']);
 
         return $this->formatPayload($userCart, null);
+    }
+
+    /**
+     * @return array{0: Product, 1: ?ProductVariant}
+     */
+    private function resolveProductAndVariantForUpdate(?int $productId, ?int $variantId): array
+    {
+        $variant = null;
+
+        if ($variantId) {
+            $variant = ProductVariant::lockForUpdate()->find($variantId);
+            if (!$variant || !$variant->is_active) {
+                throw new \RuntimeException('Seçilen ürün varyantı bulunamadı veya satışta değil.');
+            }
+            $product = Product::lockForUpdate()->find($variant->product_id);
+        } else {
+            $product = Product::lockForUpdate()->find($productId);
+            if ($product) {
+                $variant = ProductVariant::where('product_id', $product->id)
+                    ->where('is_active', true)
+                    ->orderByDesc('is_default')
+                    ->lockForUpdate()
+                    ->first();
+            }
+        }
+
+        if (!$product || (isset($product->is_active) && !$product->is_active)) {
+            throw new \RuntimeException('Bu ürün şu anda satışta değil.');
+        }
+
+        return [$product, $variant];
+    }
+
+    private function findCartItemForUpdate(int $cartId, int|string $itemOrProductId): ?CartItem
+    {
+        $byVariant = CartItem::where('cart_id', $cartId)
+            ->where('product_variant_id', $itemOrProductId)
+            ->lockForUpdate()
+            ->first();
+
+        if ($byVariant) {
+            return $byVariant;
+        }
+
+        return CartItem::where('cart_id', $cartId)
+            ->where('product_id', $itemOrProductId)
+            ->lockForUpdate()
+            ->first();
+    }
+
+    private function availableStock(Product $product, ?ProductVariant $variant): int
+    {
+        return $variant ? (int) $variant->stock : (int) $product->stock;
     }
 
     private function formatPayload(Cart $cart, ?string $guestToken): array

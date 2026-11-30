@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class ProductService
@@ -35,7 +37,7 @@ class ProductService
 
     public function findOrFail(int|string $id): Product
     {
-        $product = Product::with('category')->find($id);
+        $product = Product::with(['category', 'variants'])->find($id);
 
         if (!$product) {
             throw new ModelNotFoundException('Ürün bulunamadı.');
@@ -46,17 +48,28 @@ class ProductService
 
     public function create(array $data): Product
     {
+        $variantsInput = $data['variants'] ?? null;
+        unset($data['variants']);
+
         $data['slug'] = $this->generateUniqueSlug($data['name']);
 
-        $product = Product::create($data);
+        $product = DB::transaction(function () use ($data, $variantsInput) {
+            $product = Product::create($data);
+
+            $this->syncInitialVariants($product, $variantsInput);
+
+            return $product;
+        });
+
         $this->clearProductListCache();
 
-        return $product->load('category');
+        return $product->load(['category', 'variants']);
     }
 
     public function update(int|string $id, array $data): Product
     {
         $product = $this->findOrFail($id);
+        unset($data['variants']);
 
         if (isset($data['name'])) {
             $data['slug'] = $this->generateUniqueSlug($data['name']);
@@ -65,7 +78,7 @@ class ProductService
         $product->update($data);
         $this->clearProductListCache();
 
-        return $product->fresh(['category']);
+        return $product->fresh(['category', 'variants']);
     }
 
     public function delete(int|string $id): void
@@ -75,9 +88,44 @@ class ProductService
         $this->clearProductListCache();
     }
 
+    private function syncInitialVariants(Product $product, ?array $variantsInput): void
+    {
+        if (!is_array($variantsInput) || count($variantsInput) === 0) {
+            ProductVariant::create([
+                'product_id' => $product->id,
+                'name'       => 'Standart',
+                'sku'        => strtoupper(Str::slug($product->name)) . '-' . $product->id . '-STD',
+                'options'    => null,
+                'price'      => $product->discount_price ?? $product->price,
+                'stock'      => max(0, (int) ($product->stock ?? 0)),
+                'is_default' => true,
+                'is_active'  => true,
+            ]);
+
+            return;
+        }
+
+        $hasDefault = collect($variantsInput)->contains(fn ($v) => !empty($v['is_default']));
+
+        foreach ($variantsInput as $index => $variantData) {
+            $isDefault = !empty($variantData['is_default']) || (!$hasDefault && $index === 0);
+
+            ProductVariant::create([
+                'product_id' => $product->id,
+                'name'       => $variantData['name'],
+                'sku'        => $variantData['sku'] ?? null,
+                'options'    => $variantData['options'] ?? null,
+                'price'      => $variantData['price'] ?? ($product->discount_price ?? $product->price),
+                'stock'      => max(0, (int) ($variantData['stock'] ?? 0)),
+                'is_default' => $isDefault,
+                'is_active'  => $variantData['is_active'] ?? true,
+            ]);
+        }
+    }
+
     private function buildQuery(array $filters)
     {
-        $query = Product::with('category');
+        $query = Product::with(['category', 'variants']);
 
         if (!empty($filters['category_id'])) {
             $query->where('category_id', (int) $filters['category_id']);
