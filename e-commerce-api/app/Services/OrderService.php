@@ -7,11 +7,18 @@ use App\Models\Cart;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Services\Shipping\FreeAboveThresholdShippingStrategy;
+use App\Services\Shipping\ShippingCalculator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 class OrderService
 {
+    public function __construct(
+        private readonly ?CouponService $couponService = null,
+        private readonly ?ShippingCalculator $shippingCalculator = null
+    ) {}
+
     public function listForUser(int $userId): Collection
     {
         return Order::with('items.product', 'address')
@@ -34,7 +41,7 @@ class OrderService
         return $order;
     }
 
-    public function createFromCart(int $userId, int $addressId): Order
+    public function createFromCart(int $userId, int $addressId, ?string $couponCode = null): Order
     {
         $address = Address::where('user_id', $userId)
             ->where('id', $addressId)
@@ -44,7 +51,11 @@ class OrderService
             throw new \InvalidArgumentException('Geçersiz adres seçimi.');
         }
 
-        return DB::transaction(function () use ($userId, $address) {
+        $couponService = $this->couponService ?? new CouponService();
+        $shippingCalculator = $this->shippingCalculator
+            ?? new ShippingCalculator(new FreeAboveThresholdShippingStrategy());
+
+        return DB::transaction(function () use ($userId, $address, $couponCode, $couponService, $shippingCalculator) {
             $cart = Cart::with('items')
                 ->where('user_id', $userId)
                 ->lockForUpdate()
@@ -54,7 +65,7 @@ class OrderService
                 throw new \DomainException('Sepetiniz boş.');
             }
 
-            $totalAmount = 0.0;
+            $subtotalAmount = 0.0;
             $orderItemsPayload = [];
 
             foreach ($cart->items as $item) {
@@ -85,7 +96,7 @@ class OrderService
 
                 $unitPrice = $variant ? (float) $variant->price : (float) $product->price;
                 $lineTotal = round($unitPrice * $item->quantity, 2);
-                $totalAmount = round($totalAmount + $lineTotal, 2);
+                $subtotalAmount = round($subtotalAmount + $lineTotal, 2);
 
                 $orderItemsPayload[] = [
                     'product_id'         => $product->id,
@@ -105,11 +116,27 @@ class OrderService
                 }
             }
 
+            $couponEval = $couponService->evaluate($couponCode, $subtotalAmount, true);
+            $appliedCoupon = $couponEval['coupon'];
+            $discountAmount = $couponEval['discount_amount'];
+
+            $discountedSubtotal = max(0.0, round($subtotalAmount - $discountAmount, 2));
+            $shippingFee = $shippingCalculator->calculateFee($discountedSubtotal);
+            $totalAmount = round($discountedSubtotal + $shippingFee, 2);
+
+            if ($appliedCoupon) {
+                $couponService->incrementUsage($appliedCoupon);
+            }
+
             $order = Order::create([
-                'user_id'      => $userId,
-                'address_id'   => $address->id,
-                'total_amount' => $totalAmount,
-                'status'       => 'pending',
+                'user_id'         => $userId,
+                'address_id'      => $address->id,
+                'coupon_code'     => $appliedCoupon?->code,
+                'subtotal_amount' => $subtotalAmount,
+                'discount_amount' => $discountAmount,
+                'shipping_fee'    => $shippingFee,
+                'total_amount'    => $totalAmount,
+                'status'          => 'pending',
             ]);
 
             $order->items()->createMany($orderItemsPayload);
@@ -123,7 +150,9 @@ class OrderService
 
     public function updateStatus(int|string $orderId, string $newStatus): Order
     {
-        return DB::transaction(function () use ($orderId, $newStatus) {
+        $couponService = $this->couponService ?? new CouponService();
+
+        return DB::transaction(function () use ($orderId, $newStatus, $couponService) {
             $order = Order::with('items')
                 ->where('id', $orderId)
                 ->lockForUpdate()
@@ -141,6 +170,7 @@ class OrderService
 
             if ($newStatus === 'cancelled') {
                 $this->restoreStock($order);
+                $couponService->decrementUsageByCode($order->coupon_code);
             }
 
             $order->update([
@@ -153,7 +183,9 @@ class OrderService
 
     public function cancelForUser(int $userId, int|string $orderId): Order
     {
-        return DB::transaction(function () use ($userId, $orderId) {
+        $couponService = $this->couponService ?? new CouponService();
+
+        return DB::transaction(function () use ($userId, $orderId, $couponService) {
             $order = Order::with('items')
                 ->where('user_id', $userId)
                 ->where('id', $orderId)
@@ -173,6 +205,7 @@ class OrderService
             }
 
             $this->restoreStock($order);
+            $couponService->decrementUsageByCode($order->coupon_code);
 
             $order->update([
                 'status' => 'cancelled',

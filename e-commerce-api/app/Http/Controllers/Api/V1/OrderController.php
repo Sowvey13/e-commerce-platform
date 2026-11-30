@@ -44,11 +44,13 @@ class OrderController extends Controller
     public function store(StoreOrderRequest $request)
     {
         $validatedData = $request->validated();
+        $couponCode = $validatedData['coupon_code'] ?? $request->input('coupon_code');
 
         try {
             $order = $this->orderService->createFromCart(
                 (int) Auth::id(),
-                (int) $validatedData['address_id']
+                (int) $validatedData['address_id'],
+                is_string($couponCode) ? $couponCode : null
             );
 
             return $this->success(new OrderResource($order), 'Sipariş başarıyla oluşturuldu.', 201);

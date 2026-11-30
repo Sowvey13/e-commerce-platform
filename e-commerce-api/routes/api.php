@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
+use App\Http\Controllers\Api\V1\CouponController;
 use App\Http\Controllers\Api\V1\FavoriteController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\ProductController;
@@ -26,6 +27,8 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::delete('/favorites/{productId}', [FavoriteController::class, 'destroy']);
     Route::post('/favorites/{productId}/move-to-cart', [FavoriteController::class, 'moveToCart']);
 
+    Route::post('/coupons', [CouponController::class, 'store'])->middleware('admin');
+
     Route::apiResource('orders', OrderController::class)->only(['index', 'show', 'store']);
     Route::patch('/orders/{id}/cancel', [OrderController::class, 'cancel']);
     Route::post('/orders/{id}/pay', [OrderController::class, 'pay']);
@@ -43,6 +46,9 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
 Route::prefix('v1')->group(function () {
     Route::apiResource('products', ProductController::class);
     Route::apiResource('categories', CategoryController::class);
+
+    Route::get('/coupons', [CouponController::class, 'index']);
+    Route::post('/coupons/preview', [CouponController::class, 'preview']);
 
     Route::prefix('cart')->group(function () {
         Route::get('/', [CartController::class, 'index']);
