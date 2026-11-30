@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\FavoriteController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\ProductReviewController;
+use App\Http\Controllers\Api\V1\StaticPageController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -39,6 +40,11 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::patch('/posts/{id}', [BlogPostController::class, 'update'])->middleware('admin');
     Route::delete('/posts/{id}', [BlogPostController::class, 'destroy'])->middleware('admin');
 
+    Route::get('/admin/pages', [StaticPageController::class, 'adminIndex'])->middleware('admin');
+    Route::post('/pages', [StaticPageController::class, 'store'])->middleware('admin');
+    Route::patch('/pages/{id}', [StaticPageController::class, 'update'])->middleware('admin');
+    Route::delete('/pages/{id}', [StaticPageController::class, 'destroy'])->middleware('admin');
+
     Route::apiResource('orders', OrderController::class)->only(['index', 'show', 'store']);
     Route::patch('/orders/{id}/cancel', [OrderController::class, 'cancel']);
     Route::post('/orders/{id}/pay', [OrderController::class, 'pay']);
@@ -60,6 +66,9 @@ Route::prefix('v1')->group(function () {
 
     Route::get('/posts', [BlogPostController::class, 'index']);
     Route::get('/posts/{slug}', [BlogPostController::class, 'show']);
+
+    Route::get('/pages', [StaticPageController::class, 'index']);
+    Route::get('/pages/{slug}', [StaticPageController::class, 'show']);
 
     Route::get('/coupons', [CouponController::class, 'index']);
     Route::post('/coupons/preview', [CouponController::class, 'preview']);
