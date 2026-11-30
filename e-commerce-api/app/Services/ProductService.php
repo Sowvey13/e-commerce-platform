@@ -22,7 +22,9 @@ class ProductService
         $cacheKey = 'products:list:' . md5(json_encode($normalized));
 
         $payload = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($filters) {
-            $paginator = $this->buildQuery($filters)->latest()->paginate(10);
+            $perPage = isset($filters['per_page']) ? max(1, min(100, (int) $filters['per_page'])) : 10;
+            $paginator = $this->applySorting($this->buildQuery($filters), $filters['sort'] ?? null)
+                ->paginate($perPage);
 
             return [
                 'items' => ProductResource::collection(collect($paginator->items()))->resolve(),
@@ -69,13 +71,30 @@ class ProductService
     public function update(int|string $id, array $data): Product
     {
         $product = $this->findOrFail($id);
+        $variantsInput = $data['variants'] ?? null;
         unset($data['variants']);
 
         if (isset($data['name'])) {
             $data['slug'] = $this->generateUniqueSlug($data['name']);
         }
 
-        $product->update($data);
+        DB::transaction(function () use ($product, $data, $variantsInput) {
+            $product->update($data);
+
+            if (is_array($variantsInput) && count($variantsInput) > 0) {
+                $product->variants()->delete();
+                $this->syncInitialVariants($product, $variantsInput);
+            } elseif (isset($data['price']) || isset($data['discount_price']) || isset($data['stock'])) {
+                $defaultVariant = $product->variants()->where('is_default', true)->first();
+                if ($defaultVariant) {
+                    $defaultVariant->update([
+                        'price' => $data['discount_price'] ?? $data['price'] ?? $defaultVariant->price,
+                        'stock' => isset($data['stock']) ? max(0, (int) $data['stock']) : $defaultVariant->stock,
+                    ]);
+                }
+            }
+        });
+
         $this->clearProductListCache();
 
         return $product->fresh(['category', 'variants']);
@@ -136,7 +155,29 @@ class ProductService
             $query->where('name', 'like', '%' . $search . '%');
         }
 
+        if (isset($filters['min_price']) && is_numeric($filters['min_price'])) {
+            $query->where('price', '>=', (float) $filters['min_price']);
+        }
+
+        if (isset($filters['max_price']) && is_numeric($filters['max_price'])) {
+            $query->where('price', '<=', (float) $filters['max_price']);
+        }
+
+        if (!empty($filters['in_stock'])) {
+            $query->where('stock', '>', 0);
+        }
+
         return $query;
+    }
+
+    private function applySorting($query, ?string $sort)
+    {
+        return match ($sort) {
+            'price_asc'  => $query->orderBy('price', 'asc'),
+            'price_desc' => $query->orderBy('price', 'desc'),
+            'oldest'     => $query->oldest(),
+            default      => $query->latest(),
+        };
     }
 
     private function generateUniqueSlug(string $name): string

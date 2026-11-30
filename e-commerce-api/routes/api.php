@@ -23,6 +23,8 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
 
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::patch('/profile', [AuthController::class, 'updateProfile']);
+    Route::post('/email/verification-notification', [AuthController::class, 'sendVerificationEmail']);
+    Route::post('/email/verify', [AuthController::class, 'verifyEmail']);
 
     Route::apiResource('addresses', AddressController::class);
 

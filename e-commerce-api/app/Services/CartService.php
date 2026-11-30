@@ -17,6 +17,21 @@ class CartService
         return $request->user('sanctum')?->id;
     }
 
+    private function extractGuestToken(Request $request): ?string
+    {
+        $headerToken = $request->header('X-Cart-Token');
+        if (is_string($headerToken) && trim($headerToken) !== '') {
+            return trim($headerToken);
+        }
+
+        $cookieToken = $request->cookie('cart_token');
+        if (is_string($cookieToken) && trim($cookieToken) !== '') {
+            return trim($cookieToken);
+        }
+
+        return null;
+    }
+
     /**
      * @return array{0: ?Cart, 1: ?string}
      */
@@ -40,7 +55,7 @@ class CartService
             return [$cart, null];
         }
 
-        $guestToken = $request->header('X-Cart-Token');
+        $guestToken = $this->extractGuestToken($request);
 
         if ($guestToken) {
             $cart = Cart::with(['items.product', 'items.variant'])
@@ -77,7 +92,10 @@ class CartService
         [$cart, $guestToken] = $this->resolveCart($request, false);
 
         if (!$cart) {
-            $payload = ['items' => []];
+            $payload = [
+                'items'    => [],
+                'subtotal' => 0.0,
+            ];
 
             if ($guestToken) {
                 $payload['guest_token'] = $guestToken;
@@ -340,6 +358,24 @@ class CartService
     private function formatPayload(Cart $cart, ?string $guestToken): array
     {
         $data = $cart->toArray();
+        $subtotal = 0.0;
+
+        if (!empty($data['items']) && is_array($data['items'])) {
+            foreach ($data['items'] as &$item) {
+                $unitPrice = isset($item['variant']['price'])
+                    ? (float) $item['variant']['price']
+                    : (float) ($item['product']['discount_price'] ?? $item['product']['price'] ?? 0);
+                $qty = (int) ($item['quantity'] ?? 0);
+                $lineTotal = round($unitPrice * $qty, 2);
+
+                $item['unit_price'] = $unitPrice;
+                $item['line_total'] = $lineTotal;
+                $subtotal = round($subtotal + $lineTotal, 2);
+            }
+            unset($item);
+        }
+
+        $data['subtotal'] = $subtotal;
 
         if ($guestToken) {
             $data['guest_token'] = $guestToken;

@@ -15,8 +15,31 @@ class CategoryService
 
     public function list(Request $request): array
     {
-        return Cache::remember(self::CACHE_KEY, now()->addMinutes(10), function () use ($request) {
-            $models = Category::with('parent', 'children')->get();
+        $cacheKey = self::CACHE_KEY . ':' . md5(json_encode($request->query()));
+
+        return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($request) {
+            $query = Category::with('parent', 'children')->orderBy('id');
+
+            if ($request->boolean('only_roots')) {
+                $query->whereNull('parent_id');
+            }
+
+            if ($request->filled('per_page')) {
+                $perPage = max(1, min(100, (int) $request->query('per_page')));
+                $paginator = $query->paginate($perPage);
+
+                return [
+                    'items' => CategoryResource::collection(collect($paginator->items()))->resolve($request),
+                    'meta'  => [
+                        'current_page' => $paginator->currentPage(),
+                        'last_page'    => $paginator->lastPage(),
+                        'per_page'     => $paginator->perPage(),
+                        'total'        => $paginator->total(),
+                    ],
+                ];
+            }
+
+            $models = $query->get();
 
             return CategoryResource::collection($models)->resolve($request);
         });
@@ -38,7 +61,7 @@ class CategoryService
         $data['slug'] = $this->generateUniqueSlug($data['name']);
 
         $category = Category::create($data);
-        Cache::forget(self::CACHE_KEY);
+        $this->clearCache();
 
         return $category->load('parent', 'children');
     }
@@ -61,7 +84,7 @@ class CategoryService
         }
 
         $category->update($data);
-        Cache::forget(self::CACHE_KEY);
+        $this->clearCache();
 
         return $category->fresh(['parent', 'children']);
     }
@@ -70,7 +93,7 @@ class CategoryService
     {
         $category = $this->findOrFail($id);
         $category->delete();
-        Cache::forget(self::CACHE_KEY);
+        $this->clearCache();
     }
 
     public function getDescendantIds(int $categoryId): array
@@ -101,5 +124,11 @@ class CategoryService
     private function generateUniqueSlug(string $name): string
     {
         return Str::slug($name) . '-' . Str::random(5);
+    }
+
+    private function clearCache(): void
+    {
+        Cache::forget(self::CACHE_KEY);
+        Cache::flush();
     }
 }

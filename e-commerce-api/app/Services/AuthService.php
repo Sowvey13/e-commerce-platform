@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -110,6 +111,48 @@ class AuthService
 
         DB::table('password_reset_tokens')->where('email', $email)->delete();
         $user->tokens()->delete();
+    }
+
+    public function sendVerificationCode(User $user): void
+    {
+        if ($user->hasVerifiedEmail()) {
+            return;
+        }
+
+        $code = (string) random_int(100000, 999999);
+        $cacheKey = 'email_verification:' . $user->id;
+
+        Cache::put($cacheKey, Hash::make($code), now()->addMinutes(30));
+
+        Mail::raw(
+            "E-posta doğrulama kodunuz:\n\n{$code}\n\nBu kod 30 dakika geçerlidir.",
+            function ($message) use ($user) {
+                $message->to($user->email)
+                    ->subject('E-posta Adresi Doğrulama');
+            }
+        );
+    }
+
+    public function verifyEmail(User $user, string $code): User
+    {
+        if ($user->hasVerifiedEmail()) {
+            return $user->fresh();
+        }
+
+        $cacheKey = 'email_verification:' . $user->id;
+        $hashedCode = Cache::get($cacheKey);
+
+        if (!$hashedCode || !Hash::check(trim($code), $hashedCode)) {
+            throw new \InvalidArgumentException('Geçersiz veya süresi dolmuş doğrulama kodu.');
+        }
+
+        $user->forceFill([
+            'email_verified_at' => Carbon::now(),
+        ])->save();
+
+        Cache::forget($cacheKey);
+
+        return $user->fresh();
     }
 
     public function updateProfile(User $user, array $data): User

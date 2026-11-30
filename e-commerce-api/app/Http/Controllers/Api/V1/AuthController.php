@@ -86,6 +86,39 @@ class AuthController extends Controller
         }
     }
 
+    public function sendVerificationEmail(Request $request)
+    {
+        $user = $request->user();
+
+        if ($user->hasVerifiedEmail()) {
+            return $this->success(
+                ['user' => new UserResource($user)],
+                'E-posta adresiniz zaten doğrulanmış.'
+            );
+        }
+
+        $this->authService->sendVerificationCode($user);
+
+        return $this->success(null, 'E-posta doğrulama kodu gönderildi.');
+    }
+
+    public function verifyEmail(Request $request)
+    {
+        $validated = $request->validate([
+            'code' => 'required|string|size:6',
+        ]);
+
+        try {
+            $verifiedUser = $this->authService->verifyEmail($request->user(), $validated['code']);
+
+            return $this->success([
+                'user' => new UserResource($verifiedUser),
+            ], 'E-posta adresiniz başarıyla doğrulandı.');
+        } catch (\InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
     public function updateProfile(UpdateProfileRequest $request)
     {
         $updatedUser = $this->authService->updateProfile($request->user(), $request->validated());

@@ -13,13 +13,24 @@ class UpdateProductRequest extends FormRequest
 
     public function rules(): array
     {
+        $maxPriceRule = $this->filled('price') ? '|lte:price' : '';
+
         return [
-            'category_id' => 'sometimes|required|integer|exists:categories,id',
-            'name'        => 'sometimes|required|string|max:255',
-            'description' => 'nullable|sometimes|string',
-            'price'       => 'sometimes|required|numeric|min:0',
-            'stock'       => 'sometimes|required|integer|min:0',
-            'is_active'   => 'sometimes|boolean',
+            'category_id'    => 'sometimes|required|integer|exists:categories,id',
+            'name'           => 'sometimes|required|string|max:255',
+            'description'    => 'nullable|sometimes|string',
+            'price'          => 'sometimes|required|numeric|min:0',
+            'discount_price' => 'nullable|sometimes|numeric|min:0' . $maxPriceRule,
+            'stock'          => 'sometimes|required|integer|min:0',
+            'is_active'      => 'sometimes|boolean',
+            'variants'       => 'nullable|sometimes|array|min:1',
+            'variants.*.name'       => 'required_with:variants|string|max:255',
+            'variants.*.sku'        => 'nullable|string|max:100',
+            'variants.*.options'    => 'nullable|array',
+            'variants.*.price'      => 'nullable|numeric|min:0',
+            'variants.*.stock'      => 'nullable|integer|min:0',
+            'variants.*.is_default' => 'nullable|boolean',
+            'variants.*.is_active'  => 'nullable|boolean',
         ];
     }
 }
