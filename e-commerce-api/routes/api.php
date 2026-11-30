@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
+use App\Http\Controllers\Api\V1\FavoriteController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\ProductController;
 use Illuminate\Http\Request;
@@ -19,6 +20,11 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::patch('/profile', [AuthController::class, 'updateProfile']);
 
     Route::apiResource('addresses', AddressController::class);
+
+    Route::get('/favorites', [FavoriteController::class, 'index']);
+    Route::post('/favorites', [FavoriteController::class, 'store']);
+    Route::delete('/favorites/{productId}', [FavoriteController::class, 'destroy']);
+    Route::post('/favorites/{productId}/move-to-cart', [FavoriteController::class, 'moveToCart']);
 
     Route::apiResource('orders', OrderController::class)->only(['index', 'show', 'store']);
     Route::patch('/orders/{id}/cancel', [OrderController::class, 'cancel']);

@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://localhost/api/v1';
+const API_BASE_URL = 'http://localhost:8080/api/v1';
 const ADMIN_TOKEN_KEY = 'admin_auth_token';
 
 export function getAdminToken() {

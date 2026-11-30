@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://localhost/api/v1';
+const API_BASE_URL = 'http://localhost:8080/api/v1';
 const CART_TOKEN_KEY = 'mvp_cart_token';
 const AUTH_TOKEN_KEY = 'mvp_auth_token';
 
