@@ -61,10 +61,10 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        $books = Category::updateOrCreate(
-            ['slug' => 'kitap'],
+        $jerseys = Category::updateOrCreate(
+            ['slug' => 'forma'],
             [
-                'name'      => 'Kitap',
+                'name'      => 'Forma',
                 'parent_id' => null,
             ]
         );
@@ -94,19 +94,22 @@ class DatabaseSeeder extends Seeder
         );
 
         Product::updateOrCreate(
-            ['slug' => 'klasik-roman'],
+            ['slug' => 'como-formasi'],
             [
-                'category_id' => $books->id,
-                'name'        => 'Klasik Roman',
-                'description' => 'Ciltli baskı klasik edebiyat kitabı.',
-                'price'       => 220.00,
-                'stock'       => 50,
+                'category_id' => $jerseys->id,
+                'name'        => 'Como Forması',
+                'description' => 'Como 1907 sezonluk futbol forması.',
+                'price'       => 1850.00,
+                'stock'       => 25,
+                'images'      => ['/images/como-forma.jpg'],
                 'is_active'   => true,
             ]
         );
 
         $this->call([
             StaticPageSeeder::class,
+            CouponSeeder::class,
+            PostSeeder::class,
         ]);
     }
 }

@@ -18,7 +18,8 @@ class OrderService
 {
     public function __construct(
         private readonly ?CouponService $couponService = null,
-        private readonly ?ShippingCalculator $shippingCalculator = null
+        private readonly ?ShippingCalculator $shippingCalculator = null,
+        private readonly ?ProductService $productService = null
     ) {}
 
     public function listForUser(int $userId): Collection
@@ -56,8 +57,9 @@ class OrderService
         $couponService = $this->couponService ?? new CouponService();
         $shippingCalculator = $this->shippingCalculator
             ?? new ShippingCalculator(new FreeAboveThresholdShippingStrategy());
+        $productService = $this->productService ?? new ProductService();
 
-        return DB::transaction(function () use ($userId, $address, $couponCode, $couponService, $shippingCalculator) {
+        return DB::transaction(function () use ($userId, $address, $couponCode, $couponService, $shippingCalculator, $productService) {
             $cart = Cart::with('items')
                 ->where('user_id', $userId)
                 ->lockForUpdate()
@@ -146,6 +148,8 @@ class OrderService
             $cart->items()->delete();
             $cart->delete();
 
+            $productService->clearProductListCache();
+
             $loadedOrder = $order->load('items.product', 'address', 'user');
 
             if ($loadedOrder->user?->email) {
@@ -163,8 +167,9 @@ class OrderService
     public function updateStatus(int|string $orderId, string $newStatus): Order
     {
         $couponService = $this->couponService ?? new CouponService();
+        $productService = $this->productService ?? new ProductService();
 
-        return DB::transaction(function () use ($orderId, $newStatus, $couponService) {
+        return DB::transaction(function () use ($orderId, $newStatus, $couponService, $productService) {
             $order = Order::with('items')
                 ->where('id', $orderId)
                 ->lockForUpdate()
@@ -183,6 +188,7 @@ class OrderService
             if ($newStatus === 'cancelled') {
                 $this->restoreStock($order);
                 $couponService->decrementUsageByCode($order->coupon_code);
+                $productService->clearProductListCache();
             }
 
             $order->update([
@@ -196,8 +202,9 @@ class OrderService
     public function cancelForUser(int $userId, int|string $orderId): Order
     {
         $couponService = $this->couponService ?? new CouponService();
+        $productService = $this->productService ?? new ProductService();
 
-        return DB::transaction(function () use ($userId, $orderId, $couponService) {
+        return DB::transaction(function () use ($userId, $orderId, $couponService, $productService) {
             $order = Order::with('items')
                 ->where('user_id', $userId)
                 ->where('id', $orderId)
@@ -222,6 +229,8 @@ class OrderService
             $order->update([
                 'status' => 'cancelled',
             ]);
+
+            $productService->clearProductListCache();
 
             return $order->fresh()->load('items.product', 'address');
         });

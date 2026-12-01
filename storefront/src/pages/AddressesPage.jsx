@@ -7,12 +7,13 @@ const EMPTY_FORM = {
   district: '',
   address_line: '',
   postal_code: '',
+  is_default: false,
 };
 
 export default function AddressesPage({
   token,
-  addresses,
-  addressesLoading,
+  addresses = [],
+  addressesLoading = false,
   onCreateAddress,
   onUpdateAddress,
   onDeleteAddress,
@@ -53,6 +54,7 @@ export default function AddressesPage({
       district: addr.district || '',
       address_line: addr.address_line || addr.address || '',
       postal_code: addr.postal_code || '',
+      is_default: Boolean(addr.is_default),
     });
   };
 
@@ -77,6 +79,7 @@ export default function AddressesPage({
       district: form.district.trim(),
       address_line: form.address_line.trim(),
       postal_code: form.postal_code.trim(),
+      is_default: Boolean(form.is_default),
     };
 
     try {
@@ -108,51 +111,84 @@ export default function AddressesPage({
         </Link>
       </div>
 
-      <section className="card-panel" style={{ marginBottom: '20px' }}>
+      <section className="card-panel">
         <h2 className="section-title">
           {editingId ? 'Adresi Güncelle' : 'Yeni Adres Ekle'}
         </h2>
 
         <form onSubmit={handleSubmit} className="form-stack">
-          <input
-            type="text"
-            placeholder="Adres başlığı (örn. Ev, İş)"
-            value={form.title}
-            onChange={(e) => handleChange('title', e.target.value)}
-            required
-          />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div className="form-field">
+            <label htmlFor="address-title">Adres Başlığı</label>
             <input
+              id="address-title"
               type="text"
-              placeholder="Şehir (örn. İstanbul)"
-              value={form.city}
-              onChange={(e) => handleChange('city', e.target.value)}
+              placeholder="Örn. Ev, İş"
+              value={form.title}
+              onChange={(e) => handleChange('title', e.target.value)}
               required
             />
+          </div>
+
+          <div className="form-grid-2">
+            <div className="form-field">
+              <label htmlFor="address-city">Şehir</label>
+              <input
+                id="address-city"
+                type="text"
+                placeholder="Örn. İstanbul"
+                value={form.city}
+                onChange={(e) => handleChange('city', e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="address-district">İlçe</label>
+              <input
+                id="address-district"
+                type="text"
+                placeholder="Örn. Bakırköy"
+                value={form.district}
+                onChange={(e) => handleChange('district', e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="address-line">Açık Adres</label>
             <input
+              id="address-line"
               type="text"
-              placeholder="İlçe (örn. Bakırköy)"
-              value={form.district}
-              onChange={(e) => handleChange('district', e.target.value)}
+              placeholder="Mahalle, sokak, bina ve daire no"
+              value={form.address_line}
+              onChange={(e) => handleChange('address_line', e.target.value)}
+              required
             />
           </div>
-          <input
-            type="text"
-            placeholder="Açık adres (mahalle, sokak, bina/daire no)"
-            value={form.address_line}
-            onChange={(e) => handleChange('address_line', e.target.value)}
-            required
-          />
-          <input
-            type="text"
-            placeholder="Posta kodu (opsiyonel)"
-            value={form.postal_code}
-            onChange={(e) => handleChange('postal_code', e.target.value)}
-          />
+
+          <div className="form-field">
+            <label htmlFor="address-postal">Posta Kodu</label>
+            <input
+              id="address-postal"
+              type="text"
+              placeholder="Opsiyonel"
+              value={form.postal_code}
+              onChange={(e) => handleChange('postal_code', e.target.value)}
+            />
+          </div>
+
+          <label className="filter-checkbox">
+            <input
+              type="checkbox"
+              checked={Boolean(form.is_default)}
+              onChange={(e) => handleChange('is_default', e.target.checked)}
+            />
+            Varsayılan teslimat adresi olarak ayarla
+          </label>
 
           {localError && <p className="error-text">{localError}</p>}
 
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <div className="form-row-inline">
             <button type="submit" disabled={submitting}>
               {submitting
                 ? 'Kaydediliyor...'
@@ -164,7 +200,7 @@ export default function AddressesPage({
             {editingId && (
               <button
                 type="button"
-                className="secondary-btn"
+                className="btn-secondary"
                 onClick={handleCancelEdit}
               >
                 İptal
@@ -182,40 +218,43 @@ export default function AddressesPage({
         ) : addresses.length === 0 ? (
           <p className="empty-state">Henüz kayıtlı bir adresin yok.</p>
         ) : (
-          <div className="address-list">
+          <div className="stack-list">
             {addresses.map((addr) => (
-              <div key={addr.id} className="address-item-card">
-                <div className="address-item-body">
-                  <div className="address-item-header">
-                    <span className="address-badge">{addr.title || 'Adres'}</span>
-                    <span className="address-location">
+              <div key={addr.id} className="list-item-card">
+                <div className="list-item-info">
+                  <div className="form-row-inline">
+                    <span className="status-badge">{addr.title || 'Adres'}</span>
+                    {addr.is_default && (
+                      <span className="status-badge paid">Varsayılan</span>
+                    )}
+                    <span className="item-meta">
                       {addr.city}
                       {addr.district ? ` / ${addr.district}` : ''}
                     </span>
                   </div>
 
-                  <p className="address-line-text">
+                  <p className="empty-state">
                     {addr.address_line || addr.address}
                   </p>
 
                   {addr.postal_code && (
-                    <span className="address-postal">
+                    <span className="item-meta">
                       Posta Kodu: {addr.postal_code}
                     </span>
                   )}
                 </div>
 
-                <div className="address-item-actions">
+                <div className="qty-controls">
                   <button
                     type="button"
-                    className="secondary-btn address-action-btn"
+                    className="btn-secondary"
                     onClick={() => handleEditClick(addr)}
                   >
                     Düzenle
                   </button>
                   <button
                     type="button"
-                    className="danger-btn address-action-btn"
+                    className="btn-danger"
                     onClick={() => onDeleteAddress(addr.id)}
                   >
                     Sil

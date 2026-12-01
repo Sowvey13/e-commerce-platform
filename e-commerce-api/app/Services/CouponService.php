@@ -97,9 +97,9 @@ class CouponService
         }
 
         $discount = match ($coupon->type) {
-            'percentage' => round($subtotal * ((float) $coupon->value / 100), 2),
-            'fixed'      => round((float) $coupon->value, 2),
-            default      => throw new \InvalidArgumentException('Tanımsız kupon indirimi tipi.'),
+            'percentage', 'percent' => round($subtotal * ((float) $coupon->value / 100), 2),
+            'fixed'                 => round((float) $coupon->value, 2),
+            default                 => throw new \InvalidArgumentException('Tanımsız kupon indirimi tipi.'),
         };
 
         $discount = min(round($subtotal, 2), max(0.0, $discount));

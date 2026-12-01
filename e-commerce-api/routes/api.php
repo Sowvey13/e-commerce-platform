@@ -26,15 +26,21 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::post('/email/verification-notification', [AuthController::class, 'sendVerificationEmail']);
     Route::post('/email/verify', [AuthController::class, 'verifyEmail']);
 
-    Route::apiResource('addresses', AddressController::class);
+    Route::middleware('verified.email')->group(function () {
+        Route::apiResource('addresses', AddressController::class);
 
-    Route::get('/favorites', [FavoriteController::class, 'index']);
-    Route::post('/favorites', [FavoriteController::class, 'store']);
-    Route::delete('/favorites/{productId}', [FavoriteController::class, 'destroy']);
-    Route::post('/favorites/{productId}/move-to-cart', [FavoriteController::class, 'moveToCart']);
+        Route::get('/favorites', [FavoriteController::class, 'index']);
+        Route::post('/favorites', [FavoriteController::class, 'store']);
+        Route::delete('/favorites/{productId}', [FavoriteController::class, 'destroy']);
+        Route::post('/favorites/{productId}/move-to-cart', [FavoriteController::class, 'moveToCart']);
 
-    Route::post('/products/{productId}/reviews', [ProductReviewController::class, 'store']);
-    Route::delete('/products/{productId}/reviews', [ProductReviewController::class, 'destroy']);
+        Route::post('/products/{productId}/reviews', [ProductReviewController::class, 'store']);
+        Route::delete('/products/{productId}/reviews', [ProductReviewController::class, 'destroy']);
+
+        Route::apiResource('orders', OrderController::class)->only(['index', 'show', 'store']);
+        Route::patch('/orders/{id}/cancel', [OrderController::class, 'cancel']);
+        Route::post('/orders/{id}/pay', [OrderController::class, 'pay']);
+    });
 
     Route::middleware('admin')->group(function () {
         Route::apiResource('products', ProductController::class)->only(['store', 'update', 'destroy']);
@@ -62,10 +68,6 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
         Route::get('/admin/users', [AdminUserController::class, 'index']);
         Route::get('/admin/users/{id}/orders', [AdminUserController::class, 'orders']);
     });
-
-    Route::apiResource('orders', OrderController::class)->only(['index', 'show', 'store']);
-    Route::patch('/orders/{id}/cancel', [OrderController::class, 'cancel']);
-    Route::post('/orders/{id}/pay', [OrderController::class, 'pay']);
 
     Route::post('/cart/merge', [CartController::class, 'merge']);
 });

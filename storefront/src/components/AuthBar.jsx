@@ -8,13 +8,12 @@ export default function AuthBar({
   onLogout,
   onUpdateProfile,
 }) {
-  const [mode, setMode] = useState('login'); 
+  const [mode, setMode] = useState('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
 
-  // Profil güncelleme state'leri
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileName, setProfileName] = useState('');
   const [profileEmail, setProfileEmail] = useState('');
@@ -45,40 +44,25 @@ export default function AuthBar({
     };
 
     return (
-      <section
-        style={{
-          marginBottom: '24px',
-          padding: '14px 18px',
-          borderRadius: '12px',
-          border: '1px solid #374151',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '12px',
-          }}
-        >
+      <section className="card-panel">
+        <div className="section-header-row">
           <div>
             <strong>Giriş yapıldı:</strong> {user.name} ({user.email})
           </div>
 
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div className="form-row-inline">
             <button
               type="button"
+              className="btn-secondary"
               onClick={() => setEditingProfile((prev) => !prev)}
-              style={{ width: 'auto', padding: '8px 14px' }}
             >
               {editingProfile ? 'Vazgeç' : 'Profili Düzenle'}
             </button>
             <button
               type="button"
+              className="btn-danger"
               disabled={authLoading}
               onClick={onLogout}
-              style={{ width: 'auto', padding: '8px 14px' }}
             >
               Çıkış Yap
             </button>
@@ -86,31 +70,13 @@ export default function AuthBar({
         </div>
 
         {editingProfile && (
-          <form
-            onSubmit={handleProfileSubmit}
-            style={{
-              display: 'flex',
-              gap: '10px',
-              flexWrap: 'wrap',
-              marginTop: '14px',
-              paddingTop: '14px',
-              borderTop: '1px solid #374151',
-            }}
-          >
+          <form onSubmit={handleProfileSubmit} className="form-row-inline">
             <input
               type="text"
               placeholder="Ad Soyad"
               value={profileName}
               onChange={(e) => setProfileName(e.target.value)}
               required
-              style={{
-                flex: '1 1 180px',
-                padding: '8px 12px',
-                borderRadius: '8px',
-                border: '1px solid #4b5563',
-                backgroundColor: '#1f2937',
-                color: '#ffffff',
-              }}
             />
 
             <input
@@ -119,21 +85,9 @@ export default function AuthBar({
               value={profileEmail}
               onChange={(e) => setProfileEmail(e.target.value)}
               required
-              style={{
-                flex: '1 1 200px',
-                padding: '8px 12px',
-                borderRadius: '8px',
-                border: '1px solid #4b5563',
-                backgroundColor: '#1f2937',
-                color: '#ffffff',
-              }}
             />
 
-            <button
-              type="submit"
-              disabled={profileSaving}
-              style={{ width: 'auto', padding: '8px 16px' }}
-            >
+            <button type="submit" disabled={profileSaving}>
               {profileSaving ? 'Kaydediliyor...' : 'Kaydet'}
             </button>
           </form>
@@ -157,58 +111,31 @@ export default function AuthBar({
   };
 
   return (
-    <section
-      style={{
-        marginBottom: '24px',
-        padding: '16px 20px',
-        borderRadius: '12px',
-        border: '1px solid #374151',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '12px',
-          gap: '12px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <h3 style={{ margin: 0 }}>
+    <section className="card-panel">
+      <div className="section-header-row">
+        <h3 className="section-title">
           {mode === 'login' ? 'Hesabına Giriş Yap' : 'Yeni Hesap Oluştur'}
         </h3>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div className="form-row-inline">
           <button
             type="button"
+            className={mode === 'login' ? '' : 'btn-secondary'}
             onClick={() => setMode('login')}
-            style={{
-              width: 'auto',
-              padding: '6px 12px',
-              opacity: mode === 'login' ? 1 : 0.65,
-            }}
           >
             Giriş Yap
           </button>
           <button
             type="button"
+            className={mode === 'register' ? '' : 'btn-secondary'}
             onClick={() => setMode('register')}
-            style={{
-              width: 'auto',
-              padding: '6px 12px',
-              opacity: mode === 'register' ? 1 : 0.65,
-            }}
           >
             Kayıt Ol
           </button>
         </div>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}
-      >
+      <form onSubmit={handleSubmit} className="form-row-inline">
         {mode === 'register' && (
           <input
             type="text"
@@ -216,14 +143,6 @@ export default function AuthBar({
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            style={{
-              flex: '1 1 160px',
-              padding: '8px 12px',
-              borderRadius: '8px',
-              border: '1px solid #4b5563',
-              backgroundColor: '#1f2937',
-              color: '#ffffff',
-            }}
           />
         )}
 
@@ -233,14 +152,6 @@ export default function AuthBar({
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
-          style={{
-            flex: '1 1 180px',
-            padding: '8px 12px',
-            borderRadius: '8px',
-            border: '1px solid #4b5563',
-            backgroundColor: '#1f2937',
-            color: '#ffffff',
-          }}
         />
 
         <input
@@ -249,14 +160,6 @@ export default function AuthBar({
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
-          style={{
-            flex: '1 1 150px',
-            padding: '8px 12px',
-            borderRadius: '8px',
-            border: '1px solid #4b5563',
-            backgroundColor: '#1f2937',
-            color: '#ffffff',
-          }}
         />
 
         {mode === 'register' && (
@@ -265,22 +168,10 @@ export default function AuthBar({
             placeholder="Şifre Tekrar"
             value={passwordConfirmation}
             onChange={(e) => setPasswordConfirmation(e.target.value)}
-            style={{
-              flex: '1 1 150px',
-              padding: '8px 12px',
-              borderRadius: '8px',
-              border: '1px solid #4b5563',
-              backgroundColor: '#1f2937',
-              color: '#ffffff',
-            }}
           />
         )}
 
-        <button
-          type="submit"
-          disabled={authLoading}
-          style={{ width: 'auto', padding: '8px 16px' }}
-        >
+        <button type="submit" disabled={authLoading}>
           {authLoading
             ? 'İşleniyor...'
             : mode === 'login'

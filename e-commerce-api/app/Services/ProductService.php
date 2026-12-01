@@ -205,7 +205,7 @@ class ProductService
         }
     }
 
-    private function clearProductListCache(): void
+    public function clearProductListCache(): void
     {
         $keys = Cache::get(self::LIST_KEYS_CACHE_KEY, []);
 

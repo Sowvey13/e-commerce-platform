@@ -16,74 +16,59 @@ export default function LoginPage({ onLogin, authLoading }) {
 
   return (
     <div className="page-shell">
-      <div className="card-panel auth-card">
-        <h1 className="page-title" style={{ fontSize: '24px' }}>
-          Giriş Yap
-        </h1>
-        <p className="page-subtitle" style={{ marginBottom: '20px' }}>
-          Hesabına giriş yaparak sepetini senkronize et.
-        </p>
+      <div className="auth-wrapper">
+        <div className="card-panel auth-card">
+          <div className="auth-header">
+            <h1 className="auth-title">Giriş Yap</h1>
+            <p className="auth-subtitle">Hesabına giriş yap.</p>
+          </div>
 
-        <form onSubmit={handleSubmit} className="form-stack">
-          <input
-            type="email"
-            placeholder="E-posta adresi"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
+          <form onSubmit={handleSubmit} className="form-stack">
+            <div className="form-field">
+              <label htmlFor="login-email">E-posta</label>
+              <input
+                id="login-email"
+                type="email"
+                placeholder="ornek@mail.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
 
-          <input
-            type="password"
-            placeholder="Şifre"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
+            <div className="form-field">
+              <label htmlFor="login-password">Şifre</label>
+              <input
+                id="login-password"
+                type="password"
+                placeholder="Şifre"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
 
-          <button type="submit" disabled={authLoading}>
-            {authLoading ? 'Giriş yapılıyor...' : 'Giriş Yap'}
-          </button>
-        </form>
-
-        <div
-          style={{
-            marginTop: '18px',
-            paddingTop: '14px',
-            borderTop: '1px solid rgba(148, 163, 184, 0.16)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            flexWrap: 'wrap',
-            fontSize: '0.88rem',
-          }}
-        >
-          <span className="item-meta" style={{ margin: 0 }}>
-            Hesabın yok mu?{' '}
-            <Link
-              to="/register"
-              style={{
-                color: '#3b82f6',
-                fontWeight: 600,
-                textDecoration: 'none',
-              }}
+            <button
+              type="submit"
+              className="full-width-btn"
+              disabled={authLoading}
             >
-              Kayıt Ol
-            </Link>
-          </span>
+              {authLoading ? 'Giriş yapılıyor...' : 'Giriş Yap'}
+            </button>
+          </form>
 
-          <Link
-            to="/forgot-password"
-            className="item-meta"
-            style={{
-              margin: 0,
-              fontWeight: 500,
-              textDecoration: 'none',
-            }}
-          >
-            Şifremi unuttum
-          </Link>
+          <div className="auth-footer">
+            <span>
+              Hesabın yok mu?{' '}
+              <Link to="/register" className="btn-link-inline">
+                Kayıt Ol
+              </Link>
+            </span>
+
+            <Link to="/forgot-password" className="btn-link-inline">
+              Şifremi unuttum
+            </Link>
+          </div>
         </div>
       </div>
     </div>

@@ -1,21 +1,54 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { previewCoupon } from '../services/api';
+
+const FREE_SHIPPING_THRESHOLD = 1000;
+const STANDARD_SHIPPING_FEE = 49.9;
 
 function extractItemName(item) {
   return (
     item.product?.name ??
     item.product?.isim ??
+    item.product_name ??
     item.name ??
     item.isim ??
     `Ürün #${item.product_id ?? item.id ?? ''}`
   );
 }
 
+function extractVariantName(item) {
+  return item.variant?.name ?? item.variant_name ?? null;
+}
+
+function extractItemImage(item) {
+  const candidates = [
+    ...(Array.isArray(item.product?.images) ? item.product.images : []),
+    ...(Array.isArray(item.images) ? item.images : []),
+    item.product?.image_url,
+    item.product?.gorsel_url,
+    item.product?.image,
+    item.image_url,
+    item.gorsel_url,
+    item.image,
+  ];
+
+  for (const img of candidates) {
+    if (!img) continue;
+    if (typeof img === 'string') return img;
+    const resolved = img?.url ?? img?.image_url ?? img?.path ?? null;
+    if (resolved) return resolved;
+  }
+
+  return null;
+}
+
 function extractUnitPrice(item) {
   const raw =
+    item.unit_price ??
+    item.variant?.price ??
+    item.product?.discount_price ??
     item.product?.price ??
     item.product?.fiyat ??
-    item.unit_price ??
     item.price ??
     item.fiyat ??
     0;
@@ -29,8 +62,14 @@ function extractQuantity(item) {
   return Number.isNaN(num) || num < 1 ? 1 : num;
 }
 
-function extractProductId(item) {
-  return item.product_id ?? item.product?.id ?? item.id;
+function extractCartItemKey(item) {
+  return (
+    item.product_variant_id ??
+    item.variant?.id ??
+    item.product_id ??
+    item.product?.id ??
+    item.id
+  );
 }
 
 function formatAddressOption(address) {
@@ -42,6 +81,17 @@ function formatAddressOption(address) {
   ].filter(Boolean);
 
   return parts.length > 0 ? `${title} — ${parts.join(' / ')}` : title;
+}
+
+function isUserEmailVerified(user) {
+  if (!user) return false;
+  return Boolean(
+    user.email_verified_at ||
+      user.is_email_verified ||
+      user.is_verified ||
+      user.verified_at ||
+      user.email_verified
+  );
 }
 
 export default function CartPage({
@@ -57,6 +107,10 @@ export default function CartPage({
 }) {
   const navigate = useNavigate();
   const [selectedAddressId, setSelectedAddressId] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState('');
 
   useEffect(() => {
     if (!Array.isArray(addresses) || addresses.length === 0) {
@@ -77,71 +131,117 @@ export default function CartPage({
     return sum + extractUnitPrice(item) * extractQuantity(item);
   }, 0);
 
+  const discountAmount = appliedCoupon
+    ? Math.min(subtotal, Number(appliedCoupon.discount_amount ?? 0))
+    : 0;
+
+  const discountedSubtotal = Math.max(0, subtotal - discountAmount);
+  const shippingFee =
+    cartItems.length === 0
+      ? 0
+      : discountedSubtotal >= FREE_SHIPPING_THRESHOLD
+      ? 0
+      : STANDARD_SHIPPING_FEE;
+
+  const grandTotal = discountedSubtotal + shippingFee;
+  const emailVerified = isUserEmailVerified(user);
+
+  useEffect(() => {
+    if (cartItems.length === 0 && appliedCoupon) {
+      setAppliedCoupon(null);
+      setCouponInput('');
+      setCouponError('');
+    }
+  }, [cartItems.length, appliedCoupon]);
+
+  const handleApplyCoupon = async (e) => {
+    e.preventDefault();
+    const trimmed = couponInput.trim();
+    if (!trimmed) return;
+
+    try {
+      setCouponLoading(true);
+      setCouponError('');
+      const preview = await previewCoupon(trimmed, subtotal);
+      setAppliedCoupon({
+        code: preview.code ?? trimmed.toUpperCase(),
+        discount_amount: Number(preview.discount_amount ?? 0),
+        type: preview.type ?? null,
+        value: preview.value ?? null,
+      });
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err.message || 'Kupon kodu uygulanamadı.');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError('');
+  };
+
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (!user) {
       navigate('/login');
       return;
     }
+    if (!emailVerified) {
+      navigate('/profile');
+      return;
+    }
     if (!selectedAddressId) return;
 
-    const ok = await onCheckout?.({
+    const payload = {
       address_id: Number(selectedAddressId),
-    });
+    };
+
+    if (appliedCoupon?.code) {
+      payload.coupon_code = appliedCoupon.code;
+    }
+
+    const ok = await onCheckout?.(payload);
 
     if (ok) {
+      setAppliedCoupon(null);
+      setCouponInput('');
       navigate('/orders');
     }
   };
 
   return (
     <div className="page-shell">
-      <div
-        className="page-header"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '12px',
-          flexWrap: 'wrap',
-        }}
-      >
+      <div className="page-header">
         <div>
           <h1 className="page-title">Sepetim ({cartCount})</h1>
           <p className="page-subtitle">
-            Ürün adetlerini yönet, teslimat adresi seç ve siparişini oluştur.
+            Ürün adetlerini yönet, kupon uygula, teslimat adresi seç ve siparişini oluştur.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <Link to="/addresses" className="secondary-btn address-action-btn">
+        <div className="page-header-actions">
+          <Link to="/addresses" className="btn-secondary nav-link">
             Adreslerim
           </Link>
-          <Link to="/" className="secondary-btn address-action-btn">
+          <Link to="/" className="btn-secondary nav-link">
             Ürünlere Dön
           </Link>
         </div>
       </div>
 
-      <section className="card-panel" style={{ marginBottom: '20px' }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '12px',
-            marginBottom: '16px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <h2 className="section-title" style={{ margin: 0 }}>
+      <section className="card-panel">
+        <div className="section-header-row">
+          <h2 className="section-title">
             Sepetteki Ürünler ({cartItems.length})
           </h2>
 
           {cartItems.length > 0 && (
             <button
               type="button"
-              className="secondary-btn"
+              className="btn-secondary"
               onClick={() => onClearCart?.()}
             >
               Sepeti Temizle
@@ -153,95 +253,69 @@ export default function CartPage({
           <p className="empty-state">Sepetiniz şu anda boş.</p>
         ) : (
           <>
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '14px',
-              }}
-            >
+            <div className="stack-list">
               {cartItems.map((item, idx) => {
-                const productId = extractProductId(item);
+                const itemKey = extractCartItemKey(item);
                 const name = extractItemName(item);
+                const variantName = extractVariantName(item);
+                const imageUrl = extractItemImage(item);
                 const unitPrice = extractUnitPrice(item);
                 const quantity = extractQuantity(item);
                 const lineTotal = (unitPrice * quantity).toFixed(2);
 
                 return (
                   <div
-                    key={item.id ?? productId ?? idx}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '16px',
-                      flexWrap: 'wrap',
-                      padding: '16px 18px',
-                      borderRadius: '14px',
-                      border: '1px solid rgba(148, 163, 184, 0.16)',
-                      background: 'rgba(255, 255, 255, 0.02)',
-                    }}
+                    key={item.id ?? item.cart_item_id ?? `${itemKey}-${idx}`}
+                    className="list-item-card"
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px',
-                        flex: '1 1 240px',
-                      }}
-                    >
-                      <strong style={{ fontSize: '1rem' }}>{name}</strong>
-                      <span style={{ color: '#94a3b8', fontSize: '0.88rem' }}>
-                        {unitPrice} TL / adet
-                      </span>
-                      <span style={{ color: '#cbd5e1', fontSize: '0.9rem', fontWeight: 500 }}>
-                        Satır Toplamı: {lineTotal} TL
-                      </span>
+                    <div className="list-item-info">
+                      <div className="cart-item-main">
+                        {imageUrl && (
+                          <img
+                            src={imageUrl}
+                            alt={name}
+                            className="cart-item-thumb"
+                          />
+                        )}
+
+                        <div className="form-stack">
+                          <strong>
+                            {name}
+                            {variantName ? ` (${variantName})` : ''}
+                          </strong>
+                          <span className="item-meta">
+                            {unitPrice.toFixed(2)} TL / adet
+                          </span>
+                          <span className="item-meta">
+                            Satır Toplamı: <strong>{lineTotal} TL</strong>
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
+                    <div className="qty-controls">
                       <button
                         type="button"
-                        className="address-action-btn"
-                        style={{ minWidth: '36px', padding: '6px 10px' }}
-                        onClick={() => onQuantityChange?.(productId, quantity - 1)}
+                        className="btn-secondary"
+                        onClick={() => onQuantityChange?.(itemKey, quantity - 1)}
                       >
                         -
                       </button>
 
-                      <span
-                        style={{
-                          minWidth: '28px',
-                          textAlign: 'center',
-                          fontWeight: 700,
-                          fontSize: '0.95rem',
-                          padding: '0 4px',
-                        }}
-                      >
-                        {quantity}
-                      </span>
+                      <span className="qty-value">{quantity}</span>
 
                       <button
                         type="button"
-                        className="address-action-btn"
-                        style={{ minWidth: '36px', padding: '6px 10px' }}
-                        onClick={() => onQuantityChange?.(productId, quantity + 1)}
+                        className="btn-secondary"
+                        onClick={() => onQuantityChange?.(itemKey, quantity + 1)}
                       >
                         +
                       </button>
 
                       <button
                         type="button"
-                        className="danger-btn address-action-btn"
-                        style={{ marginLeft: '4px' }}
-                        onClick={() => onRemoveItem?.(productId)}
+                        className="btn-danger"
+                        onClick={() => onRemoveItem?.(itemKey)}
                       >
                         Sil
                       </button>
@@ -251,21 +325,64 @@ export default function CartPage({
               })}
             </div>
 
-            <div
-              style={{
-                marginTop: '18px',
-                paddingTop: '16px',
-                borderTop: '1px solid rgba(148, 163, 184, 0.16)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '12px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <span style={{ fontSize: '1.02rem', fontWeight: 700 }}>
-                Ara Toplam: {subtotal.toFixed(2)} TL
-              </span>
+            <div className="summary-box">
+              <form onSubmit={handleApplyCoupon} className="form-row-inline">
+                <input
+                  type="text"
+                  placeholder="Kupon kodu (örn: INDIRIM10)"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value)}
+                  disabled={Boolean(appliedCoupon) || couponLoading}
+                />
+
+                {!appliedCoupon ? (
+                  <button
+                    type="submit"
+                    className="btn-secondary"
+                    disabled={couponLoading || !couponInput.trim()}
+                  >
+                    {couponLoading ? 'Kontrol Ediliyor...' : 'Kupon Uygula'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-danger"
+                    onClick={handleRemoveCoupon}
+                  >
+                    Kuponu Kaldır ({appliedCoupon.code})
+                  </button>
+                )}
+              </form>
+
+              {couponError && <p className="error-text">{couponError}</p>}
+
+              <div className="summary-row">
+                <span>Ara Toplam:</span>
+                <strong>{subtotal.toFixed(2)} TL</strong>
+              </div>
+
+              {discountAmount > 0 && (
+                <div className="summary-row">
+                  <span>Kupon İndirimi ({appliedCoupon.code}):</span>
+                  <strong>-{discountAmount.toFixed(2)} TL</strong>
+                </div>
+              )}
+
+              <div className="summary-row">
+                <span>
+                  Kargo Ücreti ({FREE_SHIPPING_THRESHOLD} TL üzeri ücretsiz):
+                </span>
+                <strong>
+                  {shippingFee === 0
+                    ? 'Ücretsiz (0.00 TL)'
+                    : `${shippingFee.toFixed(2)} TL`}
+                </strong>
+              </div>
+
+              <div className="summary-row summary-total">
+                <span>Genel Toplam:</span>
+                <strong>{grandTotal.toFixed(2)} TL</strong>
+              </div>
             </div>
           </>
         )}
@@ -273,15 +390,15 @@ export default function CartPage({
 
       {cartItems.length > 0 && (
         <section className="card-panel">
-          <h2 className="section-title" style={{ marginBottom: '6px' }}>
+          <h2 className="section-title">
             Checkout — Adres Seçimi & Sipariş
           </h2>
-          <p className="item-meta" style={{ marginTop: 0, marginBottom: '16px' }}>
+          <p className="item-meta">
             Sipariş oluşturulduktan sonra Siparişlerim ekranından ödeme veya iptal işlemi yapabilirsin.
           </p>
 
           {!user ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <div className="form-row-inline">
               <span className="item-meta">
                 Sipariş oluşturmak için önce giriş yapmalısın.
               </span>
@@ -289,43 +406,32 @@ export default function CartPage({
                 Giriş Yap
               </Link>
             </div>
+          ) : !emailVerified ? (
+            <div className="form-row-inline">
+              <span className="error-text">
+                Sipariş oluşturmak için önce e-posta adresini doğrulamalısın.
+              </span>
+              <Link to="/profile" className="nav-link active">
+                E-postayı Doğrula
+              </Link>
+            </div>
           ) : addresses.length === 0 ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <div className="form-row-inline">
               <span className="item-meta">
                 Kayıtlı teslimat adresin bulunmuyor.
               </span>
-              <Link to="/addresses" className="address-action-btn">
+              <Link to="/addresses" className="nav-link active">
                 Adres Ekle
               </Link>
             </div>
           ) : (
-            <form
-              onSubmit={handlePlaceOrder}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '14px',
-              }}
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label
-                  htmlFor="checkout-address"
-                  style={{ fontSize: '0.9rem', fontWeight: 600, color: '#cbd5e1' }}
-                >
-                  Teslimat Adresi Seç
-                </label>
+            <form onSubmit={handlePlaceOrder} className="form-stack">
+              <div className="form-field">
+                <label htmlFor="checkout-address">Teslimat Adresi Seç</label>
                 <select
                   id="checkout-address"
                   value={selectedAddressId}
                   onChange={(e) => setSelectedAddressId(e.target.value)}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid rgba(148, 163, 184, 0.22)',
-                    background: 'rgba(15, 23, 42, 0.7)',
-                    color: '#f8fafc',
-                    fontSize: '0.92rem',
-                  }}
                 >
                   {addresses.map((addr) => (
                     <option key={addr.id} value={addr.id}>
@@ -337,17 +443,12 @@ export default function CartPage({
 
               <button
                 type="submit"
-                className="address-action-btn"
+                className="full-width-btn"
                 disabled={checkoutLoading || !selectedAddressId}
-                style={{
-                  width: '100%',
-                  padding: '12px 16px',
-                  fontSize: '0.96rem',
-                  fontWeight: 600,
-                  marginTop: '4px',
-                }}
               >
-                {checkoutLoading ? 'Sipariş Oluşturuluyor...' : 'Siparişi Oluştur'}
+                {checkoutLoading
+                  ? 'Sipariş Oluşturuluyor...'
+                  : `Siparişi Oluştur (${grandTotal.toFixed(2)} TL)`}
               </button>
             </form>
           )}

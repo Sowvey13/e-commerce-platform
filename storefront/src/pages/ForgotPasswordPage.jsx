@@ -21,13 +21,13 @@ export default function ForgotPasswordPage() {
     setRequestInfo('');
     setRequestError('');
 
+    const cleanEmail = email.trim();
+
     try {
       setRequestLoading(true);
-      const res = await forgotPassword(email.trim());
-      setResetEmail(email.trim());
-      setRequestInfo(
-        res?.message || 'Şifre sıfırlama bilgisi gönderildi.'
-      );
+      const res = await forgotPassword(cleanEmail);
+      setResetEmail(cleanEmail);
+      setRequestInfo(res?.message || 'Şifre sıfırlama bilgisi gönderildi.');
     } catch (err) {
       setRequestError(err.message || 'İşlem başarısız.');
     } finally {
@@ -63,96 +63,130 @@ export default function ForgotPasswordPage() {
 
   return (
     <div className="page-shell">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Şifremi Unuttum</h1>
-          <p className="page-subtitle">
-            Sıfırlama talebi oluştur veya sıfırlama kodu ile yeni şifre belirle.
-          </p>
-        </div>
-        <Link to="/login" className="nav-link active">
-          Giriş Ekranına Dön
-        </Link>
-      </div>
-
-      <div className="auth-card" style={{ maxWidth: '520px' }}>
-        <section className="card-panel" style={{ marginBottom: '20px' }}>
-          <h2 className="section-title">1. Sıfırlama Talebi Gönder</h2>
-          <form onSubmit={handleRequestCode} className="form-stack">
-            <input
-              type="email"
-              placeholder="E-posta adresin"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-            <button type="submit" disabled={requestLoading}>
-              {requestLoading ? 'Gönderiliyor...' : 'Sıfırlama Kodu / Bağlantısı İste'}
-            </button>
-          </form>
-
-          {requestInfo && (
-            <div className="notice-banner" style={{ marginTop: '14px', marginBottom: 0 }}>
-              {requestInfo}
+      <div className="auth-wrapper">
+        <div className="form-stack auth-card">
+          <section className="card-panel">
+            <div className="auth-header">
+              <h1 className="auth-title">Şifremi Unuttum</h1>
+              <p className="auth-subtitle">
+                1. Adım: Sıfırlama kodu veya bağlantısı iste.
+              </p>
             </div>
-          )}
-          {requestError && (
-            <p className="error-text" style={{ marginTop: '12px', marginBottom: 0 }}>
-              {requestError}
-            </p>
-          )}
-        </section>
 
-        <section className="card-panel">
-          <h2 className="section-title">2. Yeni Şifre Belirle</h2>
-          <form onSubmit={handleResetSubmit} className="form-stack">
-            <input
-              type="email"
-              placeholder="E-posta adresi"
-              value={resetEmail || email}
-              onChange={(e) => setResetEmail(e.target.value)}
-              required
-            />
-            <input
-              type="text"
-              placeholder="Sıfırlama token / kodu"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              required
-            />
-            <input
-              type="password"
-              placeholder="Yeni şifre"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <input
-              type="password"
-              placeholder="Yeni şifre (tekrar)"
-              value={passwordConfirmation}
-              onChange={(e) => setPasswordConfirmation(e.target.value)}
-              required
-            />
-            <button type="submit" disabled={resetLoading}>
-              {resetLoading ? 'Güncelleniyor...' : 'Şifreyi Sıfırla'}
-            </button>
-          </form>
+            <form onSubmit={handleRequestCode} className="form-stack">
+              <div className="form-field">
+                <label htmlFor="forgot-email">E-posta Adresi</label>
+                <input
+                  id="forgot-email"
+                  type="email"
+                  placeholder="E-posta adresin"
+                  value={email}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setEmail(val);
+                    if (!resetEmail) {
+                      setResetEmail(val);
+                    }
+                  }}
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                className="full-width-btn"
+                disabled={requestLoading}
+              >
+                {requestLoading
+                  ? 'Gönderiliyor...'
+                  : 'Sıfırlama Kodu / Bağlantısı İste'}
+              </button>
+            </form>
 
-          {resetInfo && (
-            <div className="notice-banner" style={{ marginTop: '14px', marginBottom: 0 }}>
-              {resetInfo}{' '}
-              <Link to="/login" style={{ textDecoration: 'underline', fontWeight: 700 }}>
-                Giriş Yap
+            {requestInfo && <div className="notice-banner">{requestInfo}</div>}
+            {requestError && <p className="error-text">{requestError}</p>}
+          </section>
+
+          <section className="card-panel">
+            <div className="auth-header">
+              <h2 className="section-title">2. Yeni Şifre Belirle</h2>
+              <p className="auth-subtitle">
+                Gelen kod ve yeni şifrenle hesabını güncelle.
+              </p>
+            </div>
+
+            <form onSubmit={handleResetSubmit} className="form-stack">
+              <div className="form-field">
+                <label htmlFor="reset-email">E-posta Adresi</label>
+                <input
+                  id="reset-email"
+                  type="email"
+                  placeholder="E-posta adresi"
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="reset-token">Sıfırlama Token / Kodu</label>
+                <input
+                  id="reset-token"
+                  type="text"
+                  placeholder="Sıfırlama token / kodu"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="reset-password">Yeni Şifre</label>
+                <input
+                  id="reset-password"
+                  type="password"
+                  placeholder="Yeni şifre"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="reset-password-confirmation">
+                  Yeni Şifre (Tekrar)
+                </label>
+                <input
+                  id="reset-password-confirmation"
+                  type="password"
+                  placeholder="Yeni şifre (tekrar)"
+                  value={passwordConfirmation}
+                  onChange={(e) => setPasswordConfirmation(e.target.value)}
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                className="full-width-btn"
+                disabled={resetLoading}
+              >
+                {resetLoading ? 'Güncelleniyor...' : 'Şifreyi Sıfırla'}
+              </button>
+            </form>
+
+            {resetInfo && (
+              <div className="notice-banner">
+                {resetInfo}{' '}
+                <Link to="/login" className="btn-link-inline">
+                  Giriş Yap
+                </Link>
+              </div>
+            )}
+            {resetError && <p className="error-text">{resetError}</p>}
+
+            <div className="auth-footer">
+              <Link to="/login" className="btn-link-inline">
+                ← Giriş Ekranına Dön
               </Link>
             </div>
-          )}
-          {resetError && (
-            <p className="error-text" style={{ marginTop: '12px', marginBottom: 0 }}>
-              {resetError}
-            </p>
-          )}
-        </section>
+          </section>
+        </div>
       </div>
     </div>
   );

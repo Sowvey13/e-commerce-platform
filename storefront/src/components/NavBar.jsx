@@ -1,93 +1,86 @@
+import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 
-export default function NavBar({ cartCount, user, theme, onToggleTheme }) {
+export default function NavBar({
+  cartCount = 0,
+  favoritesCount = 0,
+  user,
+  theme,
+  onToggleTheme,
+}) {
+  const [open, setOpen] = useState(false);
+
+  const close = () => setOpen(false);
+  const linkClass = ({ isActive }) =>
+    isActive ? 'nav-link active' : 'nav-link';
+
   return (
-    <header className="topbar">
-      <div className="topbar-inner">
-        <Link to="/" className="brand">
-          <span>E-Commerce MVP</span>
+    <header className="navbar">
+      <div className="navbar-inner">
+        <Link to="/" className="navbar-brand" onClick={close}>
+          E-Commerce
         </Link>
 
-        <nav className="nav-links">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              isActive ? 'nav-link active' : 'nav-link'
-            }
-          >
+        <nav className={`navbar-links ${open ? 'open' : ''}`}>
+          <NavLink to="/" end className={linkClass} onClick={close}>
             Ürünler
           </NavLink>
-
-          <NavLink
-            to="/cart"
-            className={({ isActive }) =>
-              isActive ? 'nav-link active' : 'nav-link'
-            }
-          >
+          <NavLink to="/blog" className={linkClass} onClick={close}>
+            Blog
+          </NavLink>
+          <NavLink to="/cart" className={linkClass} onClick={close}>
             Sepetim
           </NavLink>
-          {user && (
-  <NavLink
-    to="/addresses"
-    className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-  >
-    Adresler
-  </NavLink>
-)}
-
-{user && (
-  <NavLink
-    to="/orders"
-    className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-  >
-    Siparişlerim
-  </NavLink>
-)}
 
           {user ? (
-            <NavLink
-              to="/profile"
-              className={({ isActive }) =>
-                isActive ? 'nav-link active' : 'nav-link'
-              }
-            >
-              {user.name}
-            </NavLink>
+            <>
+              <NavLink to="/favorites" className={linkClass} onClick={close}>
+                Favoriler ({favoritesCount})
+              </NavLink>
+              <NavLink to="/addresses" className={linkClass} onClick={close}>
+                Adresler
+              </NavLink>
+              <NavLink to="/orders" className={linkClass} onClick={close}>
+                Siparişlerim
+              </NavLink>
+              <NavLink to="/profile" className={linkClass} onClick={close}>
+  {user.name || 'Profilim'}
+</NavLink>
+            </>
           ) : (
             <>
-              <NavLink
-                to="/login"
-                className={({ isActive }) =>
-                  isActive ? 'nav-link active' : 'nav-link'
-                }
-              >
+              <NavLink to="/login" className={linkClass} onClick={close}>
                 Giriş Yap
               </NavLink>
-              <NavLink
-                to="/register"
-                className={({ isActive }) =>
-                  isActive ? 'nav-link active' : 'nav-link'
-                }
-              >
+              <NavLink to="/register" className={linkClass} onClick={close}>
                 Kayıt Ol
               </NavLink>
             </>
           )}
+        </nav>
+
+        <div className="navbar-actions">
+          <button
+            type="button"
+            className="theme-btn"
+            onClick={onToggleTheme}
+          >
+            {theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}
+          </button>
+
+          <Link to="/cart" className="cart-badge" onClick={close}>
+            Sepet: {cartCount}
+          </Link>
 
           <button
             type="button"
-            className="theme-toggle-btn"
-            onClick={onToggleTheme}
-            title="Tema Değiştir"
+            className="hamburger-btn"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-label="Menü"
           >
-            {theme === 'dark' ? '☀️ Açık Tema' : '🌙 Koyu Tema'}
+            ☰
           </button>
-
-          <Link to="/cart" className="cart-pill">
-            Sepet: {cartCount}
-          </Link>
-        </nav>
+        </div>
       </div>
     </header>
   );

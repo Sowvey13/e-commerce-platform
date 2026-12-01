@@ -17,70 +17,63 @@ class CartController extends Controller
 
     public function index(Request $request)
     {
-        $payload = $this->cartService->getCartData($request);
-        $message = empty($payload['items']) && !isset($payload['id'])
+        $payload =$this->cartService->getCartData($request);$message = empty($payload['items']) && !isset($payload['id'])
             ? 'Sepet boş.'
             : 'Sepet başarıyla görüntülendi.';
 
-        return $this->success($payload, $message);
+        return $this->success($payload,$message);
     }
 
     public function store(Request $request)
     {
-        $validatedData = $request->validate([
+        $validatedData =$request->validate([
             'product_id'         => 'required_without:product_variant_id|nullable|integer|exists:products,id',
             'product_variant_id' => 'nullable|integer|exists:product_variants,id',
             'quantity'           => 'required|integer|min:1',
         ]);
 
         try {
-            $payload = $this->cartService->addItem(
-                $request,
-                isset($validatedData['product_id']) ? (int) $validatedData['product_id'] : null,
+            $payload = $this->cartService->addItem($request,
+                isset($validatedData['product_id']) ? (int)$validatedData['product_id'] : null,
                 (int) $validatedData['quantity'],
-                isset($validatedData['product_variant_id']) ? (int) $validatedData['product_variant_id'] : null
+                isset($validatedData['product_variant_id']) ? (int)$validatedData['product_variant_id'] : null
             );
 
             return $this->success($payload, 'Ürün sepete başarıyla eklendi.', 201);
         } catch (\RuntimeException $e) {
-            return $this->error($e->getMessage(), 400);
-        } catch (\Throwable $e) {
+            return $this->error($e->getMessage(), 400); } catch (\Throwable$e) {
             return $this->error('Ürün sepete eklenirken bir hata oluştu.', 500);
         }
     }
 
-    public function update(Request $request, $productId)
+    public function update(Request $request,$productId)
     {
-        $validatedData = $request->validate([
+        $validatedData =$request->validate([
             'quantity' => 'required|integer|min:1',
         ]);
 
         try {
-            $payload = $this->cartService->updateItemQuantity(
-                $request,
-                $productId,
+            $payload =$this->cartService->updateItemQuantity(
+                $request,$productId,
                 (int) $validatedData['quantity']
             );
 
             return $this->success($payload, 'Sepet başarıyla güncellendi.');
         } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 404);
-        } catch (\RuntimeException $e) {
-            return $this->error($e->getMessage(), 400);
-        } catch (\Throwable $e) {
+            return $this->error($e->getMessage(), 404); } catch (\RuntimeException$e) {
+            return $this->error($e->getMessage(), 400); } catch (\Throwable$e) {
             return $this->error('Sepet güncellenirken bir hata oluştu.', 500);
         }
     }
 
-    public function destroy(Request $request, $productId)
+    public function destroy(Request $request,$productId)
     {
         try {
-            $payload = $this->cartService->removeItem($request, $productId);
+            $payload =$this->cartService->removeItem($request,$productId);
 
             return $this->success($payload, 'Ürün sepetten başarıyla silindi.');
         } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 404);
-        } catch (\Throwable $e) {
+            return $this->error($e->getMessage(), 404); } catch (\Throwable$e) {
             return $this->error('Ürün sepetten silinirken bir hata oluştu.', 500);
         }
     }
@@ -93,7 +86,7 @@ class CartController extends Controller
             return $this->error('Sepet birleştirmek için giriş yapmalısınız.', 401);
         }
 
-        $validated = $request->validate([
+        $validated =$request->validate([
             'guest_token' => 'nullable|string',
         ]);
 
@@ -104,7 +97,7 @@ class CartController extends Controller
         }
 
         try {
-            $payload = $this->cartService->mergeGuestCart($userId, $guestToken);
+            $payload =$this->cartService->mergeGuestCart($userId,$guestToken);
 
             return $this->success($payload, 'Sepetler başarıyla birleştirildi.');
         } catch (\Throwable $e) {

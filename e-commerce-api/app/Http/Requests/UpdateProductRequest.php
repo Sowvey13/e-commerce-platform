@@ -31,6 +31,9 @@ class UpdateProductRequest extends FormRequest
             'variants.*.stock'      => 'nullable|integer|min:0',
             'variants.*.is_default' => 'nullable|boolean',
             'variants.*.is_active'  => 'nullable|boolean',
+            'image_url' => ['nullable', 'string', 'max:500'],
+            'images'    => ['nullable', 'array'],
+            'images.*'  => ['string', 'max:500'],
         ];
     }
 }
