@@ -199,9 +199,14 @@ export default function ProductDetailPage({
   const hasDiscount = discountPrice !== null && discountPrice < basePrice;
   const displayPrice = hasDiscount ? discountPrice : basePrice;
 
-  const stock = Number(
-    activeVariant?.stock ?? product?.stock ?? product?.stok ?? 0
-  );
+  const totalProductStock =
+    variants.length > 0
+      ? variants.reduce((sum, v) => sum + Number(v.stock ?? v.stok ?? 0), 0)
+      : Number(product?.stock ?? product?.stok ?? 0);
+
+  const stock = activeVariant
+    ? Number(activeVariant.stock ?? activeVariant.stok ?? 0)
+    : totalProductStock;
 
   useEffect(() => {
     if (stock <= 0) {
@@ -454,7 +459,9 @@ export default function ProductDetailPage({
                 </div>
 
                 <div className="product-stock">
-                  {stock > 0 ? `Stok: ${stock} adet` : 'Stokta yok'}
+                  {activeVariant
+                    ? `${activeVariant.name ?? activeVariant.title} Stok: ${stock} adet • Total Stok: ${totalProductStock} adet`
+                    : `Total Stok: ${stock} adet`}
                 </div>
 
                 {description && (
@@ -479,7 +486,7 @@ export default function ProductDetailPage({
                         );
                         return (
                           <option key={variant.id} value={variant.id}>
-                            {vName} {vStock <= 0 ? '(Tükendi)' : `(${vStock} adet)`}
+                            {vName} ({vStock} adet)
                           </option>
                         );
                       })}

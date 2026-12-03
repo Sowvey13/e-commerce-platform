@@ -72,37 +72,54 @@ class DatabaseSeeder extends Seeder
         Product::updateOrCreate(
             ['slug' => 'akilli-telefon'],
             [
-                'category_id' => $phones->id,
-                'name'        => 'Akıllı Telefon',
-                'description' => '128 GB depolama alanına sahip akıllı telefon.',
-                'price'       => 18500.00,
-                'stock'       => 15,
-                'is_active'   => true,
+                'category_id'    => $phones->id,
+                'name'           => 'Akıllı Telefon',
+                'description'    => '128 GB depolama alanına sahip, akıcı ekran performansı ve dengeli batarya ömrü sunan akıllı telefon.',
+                'price'          => 18500.00,
+                'discount_price' => null,
+                'stock'          => 15,
+                'images'         => [
+                    '/images/akilliTelefon/akilli-telefon2.jpeg',
+                    '/images/akilliTelefon/akilli-telefon3.jpeg',
+                    '/images/akilliTelefon/akilli-telefon4.jpeg',
+                ],
+                'is_active'      => true,
             ]
         );
 
         Product::updateOrCreate(
             ['slug' => 'kablosuz-kulaklik'],
             [
-                'category_id' => $electronics->id,
-                'name'        => 'Kablosuz Kulaklık',
-                'description' => 'Bluetooth bağlantılı kulak üstü kulaklık.',
-                'price'       => 1250.00,
-                'stock'       => 30,
-                'is_active'   => true,
+                'category_id'    => $electronics->id,
+                'name'           => 'Kablosuz Kulaklık',
+                'description'    => 'Kararlı kablosuz bağlantı, kompakt şarj kutusu ve günlük kullanımda konforlu uyum sunan kablosuz kulaklık.',
+                'price'          => 1250.00,
+                'discount_price' => null,
+                'stock'          => 30,
+                'images'         => [
+                    '/images/kablosuz-kulaklik/kablosuz-kulaklik-2.jpeg',
+                    '/images/kablosuz-kulaklik/kulaklik2.jpeg',
+                    '/images/kablosuz-kulaklik/kablosuzKulaklik3.jpeg',
+                ],
+                'is_active'      => true,
             ]
         );
 
         Product::updateOrCreate(
             ['slug' => 'como-formasi'],
             [
-                'category_id' => $jerseys->id,
-                'name'        => 'Como Forması',
-                'description' => 'Como 1907 sezonluk futbol forması.',
-                'price'       => 1850.00,
-                'stock'       => 25,
-                'images'      => ['/images/como-forma.jpg'],
-                'is_active'   => true,
+                'category_id'    => $jerseys->id,
+                'name'           => 'Como Forması',
+                'description'    => 'Como 1907 kulübünün klasik mavi tonlarını modern kesimle buluşturan sezonluk iç saha forması. Nefes alabilen ter tutmayan mikro dokuma kumaşı sayesinde hem halı saha ve antrenmanlarda hem de günlük sokak stilinde hafif ve konforlu bir kullanım sunar. Göğüs kısmında yüksek çözünürlüklü dokuma kulüp arması, yaka ve manşetlerde ise dayanıklı ribana detayları yer alır.',
+                'price'          => 5000.00,
+                'discount_price' => 3499.00,
+                'stock'          => 40,
+                'images'         => [
+                    '/images/forma/como-26:27-kit.jpeg',
+                    '/images/forma/NicoPaz.jpeg',
+                    '/images/forma/NicoPaz2.jpeg',
+                ],
+                'is_active'      => true,
             ]
         );
 
@@ -110,6 +127,8 @@ class DatabaseSeeder extends Seeder
             StaticPageSeeder::class,
             CouponSeeder::class,
             PostSeeder::class,
+            ProductReviewSeeder::class,
+            BannerSeeder::class,
         ]);
     }
 }

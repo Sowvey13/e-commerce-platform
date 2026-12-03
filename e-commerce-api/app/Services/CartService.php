@@ -19,14 +19,10 @@ class CartService
 
     private function extractGuestToken(Request $request): ?string
     {
-        $headerToken = $request->header('X-Cart-Token');
-        if (is_string($headerToken) && trim($headerToken) !== '') {
-            return trim($headerToken);
-        }
-
-        $cookieToken = $request->cookie('cart_token');
-        if (is_string($cookieToken) && trim($cookieToken) !== '') {
-            return trim($cookieToken);
+        foreach ([$request->header('X-Cart-Token'), $request->cookie('cart_token')] as $token) {
+            if (is_string($token) && trim($token) !== '') {
+                return trim($token);
+            }
         }
 
         return null;
@@ -114,16 +110,7 @@ class CartService
         DB::transaction(function () use ($cart, $productId, $quantity, $variantId) {
             [$product, $variant] = $this->resolveProductAndVariantForUpdate($productId, $variantId);
 
-            $cartItem = CartItem::where('cart_id', $cart->id)
-                ->where(function ($q) use ($variant, $product) {
-                    if ($variant) {
-                        $q->where('product_variant_id', $variant->id);
-                    } else {
-                        $q->where('product_id', $product->id);
-                    }
-                })
-                ->lockForUpdate()
-                ->first();
+            $cartItem = $this->findCartItemForUpdate($cart->id, $variant?->id ?? $product->id);
 
             $newQuantity = ($cartItem ? $cartItem->quantity : 0) + $quantity;
             $availableStock = $this->availableStock($product, $variant);
@@ -201,18 +188,16 @@ class CartService
             throw new \DomainException('Sepet bulunamadı.');
         }
 
-        $cartItem = CartItem::where('cart_id', $cart->id)
-            ->where(function ($q) use ($itemOrProductId) {
-                $q->where('product_variant_id', $itemOrProductId)
-                    ->orWhere('product_id', $itemOrProductId);
-            })
-            ->first();
+        DB::transaction(function () use ($cart, $itemOrProductId) {
+            $cartItem = $this->findCartItemForUpdate($cart->id, $itemOrProductId);
 
-        if (!$cartItem) {
-            throw new \DomainException('Sepette böyle bir ürün bulunamadı.');
-        }
+            if (!$cartItem) {
+                throw new \DomainException('Sepette böyle bir ürün bulunamadı.');
+            }
 
-        $cartItem->delete();
+            $cartItem->delete();
+        });
+
         $cart->load(['items.product', 'items.variant']);
 
         return $this->formatPayload($cart, $token ?? $cart->guest_token);
@@ -229,9 +214,7 @@ class CartService
             ->first();
 
         if (!$guestCart || $guestCart->items->isEmpty()) {
-            if ($guestCart) {
-                $guestCart->delete();
-            }
+            $guestCart?->delete();
 
             if (!$userCart) {
                 $userCart = Cart::create([
@@ -268,16 +251,7 @@ class CartService
                     continue;
                 }
 
-                $userItem = $userCart->items()
-                    ->where(function ($q) use ($variant, $product) {
-                        if ($variant) {
-                            $q->where('product_variant_id', $variant->id);
-                        } else {
-                            $q->where('product_id', $product->id);
-                        }
-                    })
-                    ->lockForUpdate()
-                    ->first();
+                $userItem = $this->findCartItemForUpdate($userCart->id, $variant?->id ?? $product->id);
 
                 $desiredQuantity = ($userItem ? $userItem->quantity : 0) + $guestItem->quantity;
                 $finalQuantity = min($desiredQuantity, $stockLimit);

@@ -20,7 +20,7 @@ class PostSeeder extends Seeder
                 'title'        => 'Como 1907 Forma ve Sezon Rehberi',
                 'excerpt'      => 'Sezonluk forma dokusu, beden seçimi ve mağazamızdaki güncel stok durumu hakkında kısa rehber.',
                 'content'      => "Como 1907 sezonluk formaları, hafif nefes alabilen kumaş yapısı ve sade çizgileriyle hem saha içi antrenmanlarda hem günlük kombinlerde rahat kullanım sunar.\n\nBeden seçerken katmanlı giyim veya günlük rahat kalıp tercihine göre ölçü tablosunu dikkate alabilir, stok yenilemelerinden anında haberdar olmak için ürünü favorilerine ekleyebilirsin.",
-                'cover_image'  => '/images/como-forma.jpeg',
+                'cover_image'  => '/images/forma/NicoPaz.jpeg',
                 'status'       => 'published',
                 'published_at' => Carbon::now()->subDays(2),
             ],

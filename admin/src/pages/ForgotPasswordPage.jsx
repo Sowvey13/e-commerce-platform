@@ -75,7 +75,7 @@ export default function ForgotPasswordPage() {
         </Link>
       </div>
 
-      <div style={{ maxWidth: '520px', margin: '0 auto' }}>
+      <div className="auth-stack">
         <section className="card-panel">
           <h2 className="section-title">1. Sıfırlama Talebi Gönder</h2>
           <form onSubmit={handleRequestCode} className="form-grid">
@@ -92,12 +92,12 @@ export default function ForgotPasswordPage() {
           </form>
 
           {requestInfo && (
-            <div className="notice-banner" style={{ marginTop: '14px', marginBottom: 0 }}>
+            <div className="notice-banner banner-compact">
               {requestInfo}
             </div>
           )}
           {requestError && (
-            <div className="error-banner" style={{ marginTop: '14px', marginBottom: 0 }}>
+            <div className="error-banner banner-compact">
               {requestError}
             </div>
           )}
@@ -140,15 +140,15 @@ export default function ForgotPasswordPage() {
           </form>
 
           {resetInfo && (
-            <div className="notice-banner" style={{ marginTop: '14px', marginBottom: 0 }}>
+            <div className="notice-banner banner-compact">
               {resetInfo}{' '}
-              <Link to="/login" style={{ textDecoration: 'underline', fontWeight: 700 }}>
+              <Link to="/login" className="inline-link-bold">
                 Giriş Yap
               </Link>
             </div>
           )}
           {resetError && (
-            <div className="error-banner" style={{ marginTop: '14px', marginBottom: 0 }}>
+            <div className="error-banner banner-compact">
               {resetError}
             </div>
           )}

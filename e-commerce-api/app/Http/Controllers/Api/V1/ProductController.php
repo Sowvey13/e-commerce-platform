@@ -9,6 +9,7 @@ use App\Http\Resources\ProductResource;
 use App\Services\ProductService;
 use App\Traits\ApiResponse;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ProductController extends Controller
@@ -19,48 +20,53 @@ class ProductController extends Controller
         private readonly ProductService $productService
     ) {}
 
-    public function index(Request $request)
+    public function index(Request $request): JsonResponse
     {
         $payload = $this->productService->list($request->query());
 
         return $this->success($payload, 'Ürünler başarıyla listelendi.');
     }
 
-    public function show($id)
+    public function show(int|string $id): JsonResponse
     {
-        try {
-            $product = $this->productService->findOrFail($id);
-
-            return $this->success(new ProductResource($product), 'Ürün başarıyla görüntülendi.');
-        } catch (ModelNotFoundException $e) {
-            return $this->error($e->getMessage(), 404);
-        }
+        return $this->handleNotFound(
+            fn () => $this->success(
+                new ProductResource($this->productService->findOrFail($id)),
+                'Ürün başarıyla görüntülendi.'
+            )
+        );
     }
 
-    public function store(StoreProductRequest $request)
+    public function store(StoreProductRequest $request): JsonResponse
     {
         $product = $this->productService->create($request->validated());
 
         return $this->success(new ProductResource($product), 'Ürün başarıyla oluşturuldu.', 201);
     }
 
-    public function update(UpdateProductRequest $request, $id)
+    public function update(UpdateProductRequest $request, int|string $id): JsonResponse
     {
-        try {
-            $product = $this->productService->update($id, $request->validated());
-
-            return $this->success(new ProductResource($product), 'Ürün başarıyla güncellendi.');
-        } catch (ModelNotFoundException $e) {
-            return $this->error($e->getMessage(), 404);
-        }
+        return $this->handleNotFound(
+            fn () => $this->success(
+                new ProductResource($this->productService->update($id, $request->validated())),
+                'Ürün başarıyla güncellendi.'
+            )
+        );
     }
 
-    public function destroy($id)
+    public function destroy(int|string $id): JsonResponse
     {
-        try {
+        return $this->handleNotFound(function () use ($id) {
             $this->productService->delete($id);
 
             return $this->success(null, 'Ürün başarıyla silindi.');
+        });
+    }
+
+    private function handleNotFound(callable $callback): JsonResponse
+    {
+        try {
+            return $callback();
         } catch (ModelNotFoundException $e) {
             return $this->error($e->getMessage(), 404);
         }

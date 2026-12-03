@@ -1,50 +1,36 @@
 # E-Commerce Platform (MVP)
 
-API tabanlı e-ticaret MVP projesi. Backend (`e-commerce-api`) Laravel REST API olarak, `storefront` ve `admin` ise ayrı React/Vite uygulamaları olarak çalışır.
+API tabanlı e-ticaret MVP projesi. Backend (`e-commerce-api`) Laravel REST API olarak, `storefront` ve `admin` ise ayrı React/Vite uygulamaları olarak çalışır ve Docker Compose ile orkestre edilir.
 
 ## Proje Yapısı
 
-- `e-commerce-api/`: Laravel backend (REST API, Sanctum auth, sepet, adres, sipariş, fake ödeme, admin endpoints, feature testler)
-- `storefront/`: Müşteri arayüzü (ürün vitrini, arama/filtreleme, misafir ve üye sepeti, checkout, adres yönetimi, siparişlerim, fake ödeme ve iptal)
-- `admin/`: Yönetim paneli (ürün, kategori, kullanıcı listesi, kullanıcı sipariş geçmişi ve sipariş durum güncelleme)
+- `e-commerce-api/`: Laravel backend (REST API, Sanctum auth, sepet, adres, sipariş, fake ödeme, kupon, kampanya banner, blog/sayfa, yorum/favori, admin endpoints, feature testler)
+- `storefront/`: Müşteri arayüzü (ürün vitrini, arama/filtreleme, varyant/görsel detay, yorum & favoriler, misafir ve üye sepeti, kuponlu checkout, adres yönetimi, siparişlerim, fake ödeme ve iptal, blog & statik sayfalar)
+- `admin/`: Yönetim paneli (ürün, kategori, banner, kupon, blog, statik sayfa, kullanıcı listesi, kullanıcı sipariş geçmişi ve sipariş durum güncelleme)
 
 ## Gereksinimler
 
-- Docker & Laravel Sail (veya PHP 8.2+ & Composer & MySQL)
-- Node.js 18+ & npm
+- Docker & Docker Compose
+- Node.js 18+ & npm (yerel/ayrı çalıştırma senaryoları için)
 
 ## Kurulum ve Çalıştırma
 
-Tüm adımlar proje ana dizininden (`e-commerce-platform`) başlatılır:
+Tüm adımlar proje ana dizininden (`e-commerce-platform`) yürütülür:
 
-### 1. Backend (`e-commerce-api`)
-
-- `cd e-commerce-api`
-- `cp .env.example .env`
-- `./vendor/bin/sail up -d`
-- `./vendor/bin/sail artisan key:generate`
-- `./vendor/bin/sail artisan migrate:fresh --seed`
-- `cd ..`
-
-### 2. Storefront (`storefront`)
-
-- `cd storefront`
-- `npm install`
-- `npm run dev`
-- `cd ..`
-
-### 3. Admin Panel (`admin`)
-
-- `cd admin`
-- `npm install`
-- `npm run dev`
-- `cd ..`
+1. Ortam dosyasını oluştur:
+   - `cp .env.example .env`
+2. Konteynerleri ayağa kaldır:
+   - `docker compose up -d`
+3. Gerekirse uygulama anahtarı üret ve veritabanını sıfırdan kurup seed'le:
+   - `docker compose exec api php artisan key:generate`
+   - `docker compose exec api php artisan migrate:fresh --seed`
 
 ## Yerel Geliştirme Adresleri
 
-- **Backend API:** `http://localhost`
-- **Storefront:** `http://localhost:5174` *(veya terminaldeki `npm run dev` çıktısında belirtilen port)*
-- **Admin Panel:** `http://localhost:5175` *(veya terminaldeki `npm run dev` çıktısında belirtilen port)*
+- **Backend API:** `http://localhost:8080`
+- **Storefront:** `http://localhost:5175`
+- **Admin Panel:** `http://localhost:5174`
+- **MySQL (dış port):** `localhost:3307`
 
 ## Örnek Seed Kullanıcıları
 
@@ -53,5 +39,4 @@ Tüm adımlar proje ana dizininden (`e-commerce-platform`) başlatılır:
 
 ## Testleri Çalıştırma
 
-- `cd e-commerce-api`
-- `./vendor/bin/sail artisan test` *(veya yerel ortamda `php artisan test`)*
+- `docker compose exec api php artisan test`

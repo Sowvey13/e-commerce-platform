@@ -20,21 +20,23 @@ class StorefrontExtendedModulesTest extends TestCase
 
     private function createCustomer(): User
     {
-        return User::create([
-            'name'     => 'Test Musteri',
-            'email'    => 'musteri@example.com',
-            'password' => Hash::make('Password123!'),
-            'role'     => 'customer',
+        return User::forceCreate([
+            'name'              => 'Test Musteri',
+            'email'             => 'musteri@example.com',
+            'email_verified_at' => Carbon::now(),
+            'password'          => Hash::make('Password123!'),
+            'role'              => 'customer',
         ]);
     }
 
     private function createAdmin(): User
     {
-        return User::create([
-            'name'     => 'Test Admin',
-            'email'    => 'admin@example.com',
-            'password' => Hash::make('Password123!'),
-            'role'     => 'admin',
+        return User::forceCreate([
+            'name'              => 'Test Admin',
+            'email'             => 'admin@example.com',
+            'email_verified_at' => Carbon::now(),
+            'password'          => Hash::make('Password123!'),
+            'role'              => 'admin',
         ]);
     }
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\CartService;
 use App\Traits\ApiResponse;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class CartController extends Controller
@@ -15,70 +16,77 @@ class CartController extends Controller
         private readonly CartService $cartService
     ) {}
 
-    public function index(Request $request)
+    public function index(Request $request): JsonResponse
     {
-        $payload =$this->cartService->getCartData($request);$message = empty($payload['items']) && !isset($payload['id'])
+        $payload = $this->cartService->getCartData($request);
+        $message = empty($payload['items']) && !isset($payload['id'])
             ? 'Sepet boş.'
             : 'Sepet başarıyla görüntülendi.';
 
-        return $this->success($payload,$message);
+        return $this->success($payload, $message);
     }
 
-    public function store(Request $request)
+    public function store(Request $request): JsonResponse
     {
-        $validatedData =$request->validate([
+        $validated = $request->validate([
             'product_id'         => 'required_without:product_variant_id|nullable|integer|exists:products,id',
             'product_variant_id' => 'nullable|integer|exists:product_variants,id',
             'quantity'           => 'required|integer|min:1',
         ]);
 
         try {
-            $payload = $this->cartService->addItem($request,
-                isset($validatedData['product_id']) ? (int)$validatedData['product_id'] : null,
-                (int) $validatedData['quantity'],
-                isset($validatedData['product_variant_id']) ? (int)$validatedData['product_variant_id'] : null
+            $payload = $this->cartService->addItem(
+                $request,
+                isset($validated['product_id']) ? (int) $validated['product_id'] : null,
+                (int) $validated['quantity'],
+                isset($validated['product_variant_id']) ? (int) $validated['product_variant_id'] : null
             );
 
             return $this->success($payload, 'Ürün sepete başarıyla eklendi.', 201);
         } catch (\RuntimeException $e) {
-            return $this->error($e->getMessage(), 400); } catch (\Throwable$e) {
+            return $this->error($e->getMessage(), 400);
+        } catch (\Throwable) {
             return $this->error('Ürün sepete eklenirken bir hata oluştu.', 500);
         }
     }
 
-    public function update(Request $request,$productId)
+    public function update(Request $request, int|string $productId): JsonResponse
     {
-        $validatedData =$request->validate([
+        $validated = $request->validate([
             'quantity' => 'required|integer|min:1',
         ]);
 
         try {
-            $payload =$this->cartService->updateItemQuantity(
-                $request,$productId,
-                (int) $validatedData['quantity']
+            $payload = $this->cartService->updateItemQuantity(
+                $request,
+                $productId,
+                (int) $validated['quantity']
             );
 
             return $this->success($payload, 'Sepet başarıyla güncellendi.');
         } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 404); } catch (\RuntimeException$e) {
-            return $this->error($e->getMessage(), 400); } catch (\Throwable$e) {
+            return $this->error($e->getMessage(), 404);
+        } catch (\RuntimeException $e) {
+            return $this->error($e->getMessage(), 400);
+        } catch (\Throwable) {
             return $this->error('Sepet güncellenirken bir hata oluştu.', 500);
         }
     }
 
-    public function destroy(Request $request,$productId)
+    public function destroy(Request $request, int|string $productId): JsonResponse
     {
         try {
-            $payload =$this->cartService->removeItem($request,$productId);
+            $payload = $this->cartService->removeItem($request, $productId);
 
             return $this->success($payload, 'Ürün sepetten başarıyla silindi.');
         } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 404); } catch (\Throwable$e) {
+            return $this->error($e->getMessage(), 404);
+        } catch (\Throwable) {
             return $this->error('Ürün sepetten silinirken bir hata oluştu.', 500);
         }
     }
 
-    public function merge(Request $request)
+    public function merge(Request $request): JsonResponse
     {
         $userId = $this->cartService->currentUserId($request);
 
@@ -86,7 +94,7 @@ class CartController extends Controller
             return $this->error('Sepet birleştirmek için giriş yapmalısınız.', 401);
         }
 
-        $validated =$request->validate([
+        $validated = $request->validate([
             'guest_token' => 'nullable|string',
         ]);
 
@@ -97,10 +105,10 @@ class CartController extends Controller
         }
 
         try {
-            $payload =$this->cartService->mergeGuestCart($userId,$guestToken);
+            $payload = $this->cartService->mergeGuestCart($userId, $guestToken);
 
             return $this->success($payload, 'Sepetler başarıyla birleştirildi.');
-        } catch (\Throwable $e) {
+        } catch (\Throwable) {
             return $this->error('Sepetler birleştirilirken bir hata oluştu.', 500);
         }
     }

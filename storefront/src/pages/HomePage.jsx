@@ -7,11 +7,16 @@ function normalizeBanner(banner) {
     .trim()
     .toLowerCase();
   const sortOrder = Number(banner?.sort_order ?? banner?.siralama ?? 0);
+  const rawTitle = banner?.title ?? banner?.baslik ?? null;
+  const trimmedTitle =
+    typeof rawTitle === 'string' && rawTitle.trim() !== ''
+      ? rawTitle.trim()
+      : null;
 
   return {
     raw: banner,
     id: banner?.id,
-    title: banner?.title ?? banner?.baslik ?? 'Kampanya',
+    title: trimmedTitle,
     subtitle: banner?.subtitle ?? banner?.alt_baslik ?? null,
     link: banner?.link_url ?? banner?.yonlendirme_linki ?? null,
     imageUrl: banner?.image_url ?? banner?.gorsel_url ?? null,
@@ -21,31 +26,37 @@ function normalizeBanner(banner) {
 }
 
 function renderBannerCard(banner, variantClass = '') {
+  const hasFooterContent = Boolean(
+    banner.title || banner.subtitle || banner.link
+  );
+
   return (
     <div
-      key={banner.id ?? `${banner.position}-${banner.title}`}
+      key={banner.id ?? `${banner.position}-${banner.imageUrl ?? 'banner'}`}
       className={`banner-card ${variantClass}`.trim()}
     >
       {banner.imageUrl && (
         <img
           src={banner.imageUrl}
-          alt={banner.title}
+          alt={banner.title || 'Banner'}
           className="banner-image"
         />
       )}
-      <div className="banner-footer">
-        <div className="form-stack">
-          <strong>{banner.title}</strong>
-          {banner.subtitle && (
-            <span className="item-meta">{banner.subtitle}</span>
+      {hasFooterContent && (
+        <div className="banner-footer">
+          <div className="form-stack">
+            {banner.title && <strong>{banner.title}</strong>}
+            {banner.subtitle && (
+              <span className="item-meta">{banner.subtitle}</span>
+            )}
+          </div>
+          {banner.link && (
+            <a href={banner.link} className="btn-link-inline">
+              İncele
+            </a>
           )}
         </div>
-        {banner.link && (
-          <a href={banner.link} className="btn-link-inline">
-            İncele
-          </a>
-        )}
-      </div>
+      )}
     </div>
   );
 }

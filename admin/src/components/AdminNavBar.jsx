@@ -4,6 +4,7 @@ export default function AdminNavBar({
   theme,
   onToggleTheme,
   isAuthenticated,
+  userRole,
   onLogout,
 }) {
   return (
@@ -11,7 +12,9 @@ export default function AdminNavBar({
       <div className="topbar-inner">
         <Link to="/" className="brand">
           <span>E-Commerce Admin</span>
-          <span className="badge-role">Panel</span>
+          <span className="badge-role">
+            {isAuthenticated ? userRole || 'panel' : 'Panel'}
+          </span>
         </Link>
 
         <nav className="nav-links">
@@ -35,13 +38,51 @@ export default function AdminNavBar({
           </NavLink>
 
           <NavLink
-            to="/users"
+            to="/coupons"
             className={({ isActive }) =>
               isActive ? 'nav-link active' : 'nav-link'
             }
           >
-            Kullanıcılar
+            Kuponlar
           </NavLink>
+
+          <NavLink
+            to="/banners"
+            className={({ isActive }) =>
+              isActive ? 'nav-link active' : 'nav-link'
+            }
+          >
+            Bannerlar
+          </NavLink>
+
+          <NavLink
+            to="/posts"
+            className={({ isActive }) =>
+              isActive ? 'nav-link active' : 'nav-link'
+            }
+          >
+            Blog
+          </NavLink>
+
+          <NavLink
+            to="/pages"
+            className={({ isActive }) =>
+              isActive ? 'nav-link active' : 'nav-link'
+            }
+          >
+            Sayfalar
+          </NavLink>
+
+          {userRole === 'admin' && (
+            <NavLink
+              to="/users"
+              className={({ isActive }) =>
+                isActive ? 'nav-link active' : 'nav-link'
+              }
+            >
+              Kullanıcılar
+            </NavLink>
+          )}
 
           {isAuthenticated ? (
             <button

@@ -10,21 +10,16 @@ export default function LoginPage({ onLogin, authLoading }) {
     e.preventDefault();
     const ok = await onLogin({ email: email.trim(), password });
     if (ok) {
-      navigate('/users');
+      navigate('/');
     }
   };
 
   return (
     <div className="page-shell">
-      <section
-        className="card-panel"
-        style={{ maxWidth: '440px', margin: '24px auto 0' }}
-      >
-        <h1 className="page-title" style={{ fontSize: '24px' }}>
-          Admin Girişi
-        </h1>
-        <p className="page-subtitle" style={{ marginBottom: '20px' }}>
-          Korumalı admin işlemlerine ve kullanıcı listesine erişmek için giriş yap.
+      <section className="card-panel login-card">
+        <h1 className="page-title login-title">Admin Girişi</h1>
+        <p className="page-subtitle login-subtitle">
+          Admin veya editor hesabınla giriş yaparak yönetim ekranlarına eriş.
         </p>
 
         <form onSubmit={handleSubmit} className="form-grid">
@@ -49,26 +44,8 @@ export default function LoginPage({ onLogin, authLoading }) {
           </button>
         </form>
 
-        <div
-          style={{
-            marginTop: '18px',
-            paddingTop: '14px',
-            borderTop: '1px solid rgba(148, 163, 184, 0.16)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            fontSize: '0.88rem',
-          }}
-        >
-          <Link
-            to="/forgot-password"
-            className="item-meta"
-            style={{
-              margin: 0,
-              fontWeight: 500,
-              textDecoration: 'none',
-            }}
-          >
+        <div className="login-footer">
+          <Link to="/forgot-password" className="item-meta login-forgot-link">
             Şifremi unuttum
           </Link>
         </div>

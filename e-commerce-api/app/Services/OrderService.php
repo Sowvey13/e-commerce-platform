@@ -16,10 +16,21 @@ use Illuminate\Support\Facades\Mail;
 
 class OrderService
 {
+    private const ALLOWED_TRANSITIONS = [
+        'pending'    => ['paid', 'processing', 'shipped', 'delivered', 'cancelled'],
+        'paid'       => ['processing', 'shipped', 'delivered', 'cancelled'],
+        'processing' => ['shipped', 'delivered', 'cancelled'],
+        'shipped'    => ['delivered'],
+        'delivered'  => [],
+        'cancelled'  => [],
+    ];
+
     public function __construct(
-        private readonly ?CouponService $couponService = null,
-        private readonly ?ShippingCalculator $shippingCalculator = null,
-        private readonly ?ProductService $productService = null
+        private readonly CouponService $couponService = new CouponService(),
+        private readonly ShippingCalculator $shippingCalculator = new ShippingCalculator(
+            new FreeAboveThresholdShippingStrategy()
+        ),
+        private readonly ProductService $productService = new ProductService()
     ) {}
 
     public function listForUser(int $userId): Collection
@@ -54,12 +65,7 @@ class OrderService
             throw new \InvalidArgumentException('Geçersiz adres seçimi.');
         }
 
-        $couponService = $this->couponService ?? new CouponService();
-        $shippingCalculator = $this->shippingCalculator
-            ?? new ShippingCalculator(new FreeAboveThresholdShippingStrategy());
-        $productService = $this->productService ?? new ProductService();
-
-        return DB::transaction(function () use ($userId, $address, $couponCode, $couponService, $shippingCalculator, $productService) {
+        return DB::transaction(function () use ($userId, $address, $couponCode) {
             $cart = Cart::with('items')
                 ->where('user_id', $userId)
                 ->lockForUpdate()
@@ -73,20 +79,13 @@ class OrderService
             $orderItemsPayload = [];
 
             foreach ($cart->items as $item) {
-                $product = Product::lockForUpdate()->find($item->product_id);
+                [$product, $variant] = $this->lockProductAndVariant(
+                    (int) $item->product_id,
+                    $item->product_variant_id ? (int) $item->product_variant_id : null
+                );
 
                 if (!$product || (isset($product->is_active) && !$product->is_active)) {
                     throw new \RuntimeException('Sepetteki bir ürün artık satışta değil.');
-                }
-
-                $variant = null;
-                if ($item->product_variant_id) {
-                    $variant = ProductVariant::lockForUpdate()->find($item->product_variant_id);
-                } else {
-                    $variant = ProductVariant::where('product_id', $product->id)
-                        ->orderByDesc('is_default')
-                        ->lockForUpdate()
-                        ->first();
                 }
 
                 $stockTarget = $variant ?? $product;
@@ -98,7 +97,7 @@ class OrderService
                     );
                 }
 
-                $unitPrice = $variant ? (float) $variant->price : (float) $product->price;
+                $unitPrice = $this->resolveUnitPrice($product, $variant);
                 $lineTotal = round($unitPrice * $item->quantity, 2);
                 $subtotalAmount = round($subtotalAmount + $lineTotal, 2);
 
@@ -115,21 +114,21 @@ class OrderService
 
                 $stockTarget->decrement('stock', $item->quantity);
 
-                if ($variant && $product->variants()->count() === 1 && $variant->is_default) {
-                    $product->update(['stock' => max(0, (int) $variant->fresh()->stock)]);
+                if ($variant) {
+                    $this->syncProductStockFromVariants($product);
                 }
             }
 
-            $couponEval = $couponService->evaluate($couponCode, $subtotalAmount, true);
+            $couponEval = $this->couponService->evaluate($couponCode, $subtotalAmount, true);
             $appliedCoupon = $couponEval['coupon'];
             $discountAmount = $couponEval['discount_amount'];
 
             $discountedSubtotal = max(0.0, round($subtotalAmount - $discountAmount, 2));
-            $shippingFee = $shippingCalculator->calculateFee($discountedSubtotal);
+            $shippingFee = $this->shippingCalculator->calculateFee($discountedSubtotal);
             $totalAmount = round($discountedSubtotal + $shippingFee, 2);
 
             if ($appliedCoupon) {
-                $couponService->incrementUsage($appliedCoupon);
+                $this->couponService->incrementUsage($appliedCoupon);
             }
 
             $order = Order::create([
@@ -148,7 +147,7 @@ class OrderService
             $cart->items()->delete();
             $cart->delete();
 
-            $productService->clearProductListCache();
+            $this->productService->clearProductListCache();
 
             $loadedOrder = $order->load('items.product', 'address', 'user');
 
@@ -166,10 +165,7 @@ class OrderService
 
     public function updateStatus(int|string $orderId, string $newStatus): Order
     {
-        $couponService = $this->couponService ?? new CouponService();
-        $productService = $this->productService ?? new ProductService();
-
-        return DB::transaction(function () use ($orderId, $newStatus, $couponService, $productService) {
+        return DB::transaction(function () use ($orderId, $newStatus) {
             $order = Order::with('items')
                 ->where('id', $orderId)
                 ->lockForUpdate()
@@ -179,16 +175,17 @@ class OrderService
                 throw new \DomainException('Sipariş bulunamadı.');
             }
 
-            if (in_array($order->status, ['cancelled', 'delivered'], true)) {
+            $allowedNext = self::ALLOWED_TRANSITIONS[$order->status] ?? [];
+            if (!in_array($newStatus, $allowedNext, true)) {
                 throw new \RuntimeException(
-                    "'{$order->status}' durumundaki bir siparişin durumu güncellenemez."
+                    "'{$order->status}' durumundan '{$newStatus}' durumuna geçiş yapılamaz."
                 );
             }
 
             if ($newStatus === 'cancelled') {
                 $this->restoreStock($order);
-                $couponService->decrementUsageByCode($order->coupon_code);
-                $productService->clearProductListCache();
+                $this->couponService->decrementUsageByCode($order->coupon_code);
+                $this->productService->clearProductListCache();
             }
 
             $order->update([
@@ -201,10 +198,7 @@ class OrderService
 
     public function cancelForUser(int $userId, int|string $orderId): Order
     {
-        $couponService = $this->couponService ?? new CouponService();
-        $productService = $this->productService ?? new ProductService();
-
-        return DB::transaction(function () use ($userId, $orderId, $couponService, $productService) {
+        return DB::transaction(function () use ($userId, $orderId) {
             $order = Order::with('items')
                 ->where('user_id', $userId)
                 ->where('id', $orderId)
@@ -224,13 +218,13 @@ class OrderService
             }
 
             $this->restoreStock($order);
-            $couponService->decrementUsageByCode($order->coupon_code);
+            $this->couponService->decrementUsageByCode($order->coupon_code);
 
             $order->update([
                 'status' => 'cancelled',
             ]);
 
-            $productService->clearProductListCache();
+            $this->productService->clearProductListCache();
 
             return $order->fresh()->load('items.product', 'address');
         });
@@ -275,6 +269,43 @@ class OrderService
         });
     }
 
+    /**
+     * @return array{0: ?Product, 1: ?ProductVariant}
+     */
+    private function lockProductAndVariant(int $productId, ?int $variantId): array
+    {
+        $product = Product::lockForUpdate()->find($productId);
+        if (!$product) {
+            return [null, null];
+        }
+
+        if ($variantId) {
+            $variant = ProductVariant::lockForUpdate()->find($variantId);
+            return [$product, $variant];
+        }
+
+        $variant = ProductVariant::where('product_id', $product->id)
+            ->orderByDesc('is_default')
+            ->lockForUpdate()
+            ->first();
+
+        return [$product, $variant];
+    }
+
+    private function resolveUnitPrice(Product $product, ?ProductVariant $variant): float
+    {
+        if ($variant) {
+            return (float) $variant->price;
+        }
+
+        $discount = $product->discount_price;
+        if ($discount !== null && $discount !== '' && (float) $discount > 0 && (float) $discount < (float) $product->price) {
+            return (float) $discount;
+        }
+
+        return (float) $product->price;
+    }
+
     private function restoreStock(Order $order): void
     {
         foreach ($order->items as $item) {
@@ -285,8 +316,8 @@ class OrderService
             if ($variant) {
                 $variant->increment('stock', $item->quantity);
                 $product = Product::lockForUpdate()->find($item->product_id);
-                if ($product && $product->variants()->count() === 1 && $variant->is_default) {
-                    $product->update(['stock' => (int) $variant->fresh()->stock]);
+                if ($product) {
+                    $this->syncProductStockFromVariants($product);
                 }
                 continue;
             }
@@ -295,6 +326,14 @@ class OrderService
             if ($product) {
                 $product->increment('stock', $item->quantity);
             }
+        }
+    }
+
+    private function syncProductStockFromVariants(Product $product): void
+    {
+        if ($product->variants()->exists()) {
+            $totalVariantStock = (int) $product->variants()->sum('stock');
+            $product->update(['stock' => max(0, $totalVariantStock)]);
         }
     }
 }

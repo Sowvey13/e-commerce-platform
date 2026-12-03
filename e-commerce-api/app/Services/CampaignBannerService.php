@@ -38,8 +38,10 @@ class CampaignBannerService
 
     public function create(array $data): Banner
     {
+        $title = isset($data['title']) ? trim((string) $data['title']) : '';
+
         return Banner::create([
-            'title'      => $data['title'],
+            'title'      => $title !== '' ? $title : null,
             'subtitle'   => $data['subtitle'] ?? null,
             'image_url'  => $data['image_url'],
             'link_url'   => $data['link_url'] ?? null,
@@ -57,6 +59,11 @@ class CampaignBannerService
 
         if (!$banner) {
             throw new ModelNotFoundException('Kampanya bannerı bulunamadı.');
+        }
+
+        if (array_key_exists('title', $data)) {
+            $trimmed = trim((string) ($data['title'] ?? ''));
+            $data['title'] = $trimmed !== '' ? $trimmed : null;
         }
 
         $banner->update($data);

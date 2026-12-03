@@ -9,6 +9,20 @@ function extractProductImage(product) {
   return product.image_url ?? product.gorsel_url ?? product.image ?? null;
 }
 
+function calculateTotalStock(product) {
+  const variants = Array.isArray(product.variants)
+    ? product.variants
+    : Array.isArray(product.product_variants)
+      ? product.product_variants
+      : [];
+
+  if (variants.length > 0) {
+    return variants.reduce((sum, v) => sum + Number(v.stock ?? v.stok ?? 0), 0);
+  }
+
+  return Number(product.stock ?? product.stok ?? 0);
+}
+
 export default function ProductCard({
   product,
   isFavorite = false,
@@ -25,7 +39,7 @@ export default function ProductCard({
   const hasDiscount = discountPrice !== null && discountPrice < basePrice;
   const displayPrice = hasDiscount ? discountPrice : basePrice;
 
-  const stock = Number(product.stock ?? product.stok ?? 0);
+  const stock = calculateTotalStock(product);
   const isOutOfStock = Number.isNaN(stock) || stock <= 0;
   const imageUrl = extractProductImage(product);
   const detailPath = `/products/${product.id}`;
@@ -61,7 +75,7 @@ export default function ProductCard({
         </div>
 
         <div className="product-stock">
-          {stock > 0 ? `Stok: ${stock} adet` : 'Stokta yok'}
+          {stock > 0 ? `Total Stok: ${stock} adet` : 'Total Stok: 0 adet (Stokta yok)'}
         </div>
       </div>
 

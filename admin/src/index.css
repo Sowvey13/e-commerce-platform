@@ -91,7 +91,8 @@ button:disabled {
 }
 
 input,
-select {
+select,
+textarea {
   font-family: inherit;
   background-color: var(--bg-input);
   color: var(--text-primary);
@@ -102,8 +103,14 @@ select {
   transition: border-color 0.18s ease, background-color 0.18s ease;
 }
 
+textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   border-color: var(--accent);
 }
 
@@ -117,7 +124,7 @@ select:focus {
 }
 
 .topbar-inner {
-  max-width: 1040px;
+  max-width: 1160px;
   margin: 0 auto;
   padding: 14px 20px;
   display: flex;
@@ -149,12 +156,12 @@ select:focus {
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .nav-link {
-  padding: 8px 13px;
+  padding: 8px 12px;
   border-radius: 10px;
   color: var(--text-secondary);
   font-size: 14px;
@@ -181,10 +188,25 @@ select:focus {
   background-color: var(--bg-surface);
 }
 
+.btn-secondary {
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-page);
+}
+
 .page-shell {
-  max-width: 1040px;
+  max-width: 1160px;
   margin: 0 auto;
   padding: 28px 20px 56px;
+}
+
+.banner-shell {
+  padding-top: 16px;
+  padding-bottom: 0;
 }
 
 .page-header {
@@ -217,9 +239,26 @@ select:focus {
   box-shadow: var(--card-shadow);
 }
 
+.card-panel:last-child {
+  margin-bottom: 0;
+}
+
 .section-title {
   margin: 0 0 14px;
   font-size: 18px;
+}
+
+.subsection-title {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.subsection-block {
+  margin-bottom: 20px;
+}
+
+.subsection-block:last-child {
+  margin-bottom: 0;
 }
 
 .form-grid {
@@ -231,6 +270,35 @@ select:focus {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
+  align-items: center;
+}
+
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.checkbox-label input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+}
+
+.flex-grow-input {
+  flex: 1 1 160px;
+}
+
+.flex-grow-select {
+  flex: 1 1 180px;
+}
+
+.flex-grow-wide {
+  flex: 1 1 260px;
 }
 
 .list-stack {
@@ -251,10 +319,43 @@ select:focus {
   border: 1px solid var(--border-subtle);
 }
 
+.list-item-selectable {
+  cursor: pointer;
+}
+
+.list-item-selected {
+  outline: 2px solid var(--accent);
+}
+
+.item-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
 .item-meta {
   font-size: 14px;
   color: var(--text-secondary);
   margin-top: 4px;
+}
+
+.content-preview {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.empty-message {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.status-message {
+  margin: 0;
 }
 
 .btn-danger {
@@ -288,4 +389,92 @@ select:focus {
   color: var(--danger-text);
   font-size: 14px;
   font-weight: 600;
-} 
+}
+
+.banner-compact {
+  margin-top: 14px;
+  margin-bottom: 0;
+}
+
+.inline-link-bold {
+  text-decoration: underline;
+  font-weight: 700;
+}
+
+.auth-stack {
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.login-card {
+  max-width: 440px;
+  margin: 24px auto 0;
+}
+
+.login-title {
+  font-size: 24px;
+}
+
+.login-subtitle {
+  margin-bottom: 20px;
+}
+
+.login-footer {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  font-size: 0.88rem;
+}
+
+.login-forgot-link {
+  margin: 0;
+  font-weight: 500;
+}
+
+.selected-user-email {
+  margin-top: -8px;
+  margin-bottom: 16px;
+}
+
+.order-card {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.order-card-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.order-card-meta {
+  margin-top: 4px;
+}
+
+.order-card-items {
+  margin-top: 6px;
+}
+
+.order-card-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.order-card-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.order-card-note {
+  font-size: 12px;
+  color: var(--text-secondary);
+}

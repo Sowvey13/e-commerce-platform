@@ -8,6 +8,7 @@ use App\Http\Requests\UpdateOrderStatusRequest;
 use App\Http\Resources\OrderResource;
 use App\Services\OrderService;
 use App\Traits\ApiResponse;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -19,110 +20,99 @@ class OrderController extends Controller
         private readonly OrderService $orderService
     ) {}
 
-    public function index()
+    public function index(): JsonResponse
     {
         $orders = $this->orderService->listForUser((int) Auth::id());
 
-        if ($orders->isEmpty()) {
-            return $this->success([], 'Henüz bir siparişiniz bulunmuyor.');
-        }
+        $message = $orders->isEmpty()
+            ? 'Henüz bir siparişiniz bulunmuyor.'
+            : 'Siparişler başarıyla listelendi.';
 
-        return $this->success(OrderResource::collection($orders), 'Siparişler başarıyla listelendi.');
+        return $this->success(OrderResource::collection($orders), $message);
     }
 
-    public function show($id)
+    public function show(int|string $id): JsonResponse
     {
-        try {
-            $order = $this->orderService->findForUserOrFail((int) Auth::id(), $id);
-
-            return $this->success(new OrderResource($order), 'Sipariş detayları başarıyla getirildi.');
-        } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 404);
-        }
+        return $this->handleAction(
+            fn () => new OrderResource($this->orderService->findForUserOrFail((int) Auth::id(), $id)),
+            'Sipariş detayları başarıyla getirildi.',
+            200,
+            'Sipariş detayları getirilirken bir hata oluştu.'
+        );
     }
 
-    public function store(StoreOrderRequest $request)
+    public function store(StoreOrderRequest $request): JsonResponse
     {
-        $validatedData = $request->validated();
-        $couponCode = $validatedData['coupon_code'] ?? $request->input('coupon_code');
+        $validated = $request->validated();
+        $couponCode = $validated['coupon_code'] ?? $request->input('coupon_code');
 
-        try {
-            $order = $this->orderService->createFromCart(
-                (int) Auth::id(),
-                (int) $validatedData['address_id'],
-                is_string($couponCode) ? $couponCode : null
-            );
-
-            return $this->success(new OrderResource($order), 'Sipariş başarıyla oluşturuldu.', 201);
-        } catch (\InvalidArgumentException $e) {
-            return $this->error($e->getMessage(), 422);
-        } catch (\DomainException|\RuntimeException $e) {
-            return $this->error($e->getMessage(), 400);
-        } catch (\Throwable $e) {
-            return $this->error('Sipariş oluşturulurken bir hata oluştu.', 500);
-        }
+        return $this->handleAction(
+            fn () => new OrderResource(
+                $this->orderService->createFromCart(
+                    (int) Auth::id(),
+                    (int) $validated['address_id'],
+                    is_string($couponCode) ? $couponCode : null
+                )
+            ),
+            'Sipariş başarıyla oluşturuldu.',
+            201,
+            'Sipariş oluşturulurken bir hata oluştu.'
+        );
     }
 
-    public function updateStatus(UpdateOrderStatusRequest $request, $id)
+    public function updateStatus(UpdateOrderStatusRequest $request, int|string $id): JsonResponse
     {
-        $user = $request->user();
+        $validated = $request->validated();
 
-        if (!$user || $user->role !== 'admin') {
-            return $this->error('Bu işlem için yetkiniz bulunmuyor.', 403);
-        }
-
-        $validatedData = $request->validated();
-
-        try {
-            $updatedOrder = $this->orderService->updateStatus($id, $validatedData['status']);
-
-            return $this->success(new OrderResource($updatedOrder), 'Sipariş durumu başarıyla güncellendi.');
-        } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 404);
-        } catch (\RuntimeException $e) {
-            return $this->error($e->getMessage(), 400);
-        } catch (\Throwable $e) {
-            return $this->error('Sipariş durumu güncellenirken bir hata oluştu.', 500);
-        }
+        return $this->handleAction(
+            fn () => new OrderResource($this->orderService->updateStatus($id, $validated['status'])),
+            'Sipariş durumu başarıyla güncellendi.',
+            200,
+            'Sipariş durumu güncellenirken bir hata oluştu.'
+        );
     }
 
-    public function cancel($id)
+    public function cancel(int|string $id): JsonResponse
     {
-        try {
-            $cancelledOrder = $this->orderService->cancelForUser((int) Auth::id(), $id);
-
-            return $this->success(
-                new OrderResource($cancelledOrder),
-                'Sipariş başarıyla iptal edildi ve stoklar iade edildi.'
-            );
-        } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 404);
-        } catch (\RuntimeException $e) {
-            return $this->error($e->getMessage(), 400);
-        } catch (\Throwable $e) {
-            return $this->error('Sipariş iptal edilirken bir hata oluştu.', 500);
-        }
+        return $this->handleAction(
+            fn () => new OrderResource($this->orderService->cancelForUser((int) Auth::id(), $id)),
+            'Sipariş başarıyla iptal edildi ve stoklar iade edildi.',
+            200,
+            'Sipariş iptal edilirken bir hata oluştu.'
+        );
     }
 
-    public function pay(Request $request, $id)
+    public function pay(Request $request, int|string $id): JsonResponse
     {
-        $validatedData = $request->validate([
+        $validated = $request->validate([
             'payment_method' => 'nullable|string|in:card,bank_transfer,mock',
             'simulate'       => 'nullable|string|in:success,fail',
         ]);
 
-        $simulate = $validatedData['simulate'] ?? 'success';
+        $simulate = $validated['simulate'] ?? 'success';
 
+        return $this->handleAction(
+            fn () => new OrderResource($this->orderService->payForUser((int) Auth::id(), $id, $simulate)),
+            'Ödeme başarıyla tamamlandı.',
+            200,
+            'Ödeme işlemi sırasında bir hata oluştu.'
+        );
+    }
+
+    private function handleAction(callable $callback, string $successMessage, int $statusCode, string $fallbackError): JsonResponse
+    {
         try {
-            $paidOrder = $this->orderService->payForUser((int) Auth::id(), $id, $simulate);
+            $data = $callback();
 
-            return $this->success(new OrderResource($paidOrder), 'Ödeme başarıyla tamamlandı.');
+            return $this->success($data, $successMessage, $statusCode);
+        } catch (\InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
         } catch (\DomainException $e) {
             return $this->error($e->getMessage(), 404);
         } catch (\RuntimeException $e) {
             return $this->error($e->getMessage(), 400);
-        } catch (\Throwable $e) {
-            return $this->error('Ödeme işlemi sırasında bir hata oluştu.', 500);
+        } catch (\Throwable) {
+            return $this->error($fallbackError, 500);
         }
     }
 }

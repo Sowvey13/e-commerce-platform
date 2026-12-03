@@ -152,7 +152,10 @@ class ProductService
 
         if (!empty($filters['search'])) {
             $search = trim((string) $filters['search']);
-            $query->where('name', 'like', '%' . $search . '%');
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', '%' . $search . '%')
+                    ->orWhere('description', 'like', '%' . $search . '%');
+            });
         }
 
         if (isset($filters['min_price']) && is_numeric($filters['min_price'])) {

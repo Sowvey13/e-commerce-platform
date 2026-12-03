@@ -42,25 +42,33 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
         Route::post('/orders/{id}/pay', [OrderController::class, 'pay']);
     });
 
-    Route::middleware('admin')->group(function () {
-        Route::apiResource('products', ProductController::class)->only(['store', 'update', 'destroy']);
-        Route::apiResource('categories', CategoryController::class)->only(['store', 'update', 'destroy']);
-
-        Route::post('/coupons', [CouponController::class, 'store']);
+    
+    Route::middleware('admin:admin,editor')->group(function () {
+        Route::apiResource('products', ProductController::class)->only(['store', 'update']);
+        Route::apiResource('categories', CategoryController::class)->only(['store', 'update']);
 
         Route::get('/admin/posts', [BlogPostController::class, 'adminIndex']);
         Route::post('/posts', [BlogPostController::class, 'store']);
         Route::patch('/posts/{id}', [BlogPostController::class, 'update']);
-        Route::delete('/posts/{id}', [BlogPostController::class, 'destroy']);
 
         Route::get('/admin/pages', [StaticPageController::class, 'adminIndex']);
         Route::post('/pages', [StaticPageController::class, 'store']);
         Route::patch('/pages/{id}', [StaticPageController::class, 'update']);
-        Route::delete('/pages/{id}', [StaticPageController::class, 'destroy']);
 
         Route::get('/admin/banners', [CampaignBannerController::class, 'adminIndex']);
         Route::post('/banners', [CampaignBannerController::class, 'store']);
         Route::patch('/banners/{id}', [CampaignBannerController::class, 'update']);
+    });
+
+   
+    Route::middleware('admin:admin')->group(function () {
+        Route::apiResource('products', ProductController::class)->only(['destroy']);
+        Route::apiResource('categories', CategoryController::class)->only(['destroy']);
+
+        Route::post('/coupons', [CouponController::class, 'store']);
+
+        Route::delete('/posts/{id}', [BlogPostController::class, 'destroy']);
+        Route::delete('/pages/{id}', [StaticPageController::class, 'destroy']);
         Route::delete('/banners/{id}', [CampaignBannerController::class, 'destroy']);
 
         Route::patch('/orders/{id}/status', [OrderController::class, 'updateStatus']);

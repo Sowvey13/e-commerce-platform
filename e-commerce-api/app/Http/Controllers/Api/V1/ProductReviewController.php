@@ -3,10 +3,11 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreProductReviewRequest;
 use App\Services\ReviewService;
 use App\Traits\ApiResponse;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 
 class ProductReviewController extends Controller
@@ -17,44 +18,47 @@ class ProductReviewController extends Controller
         private readonly ReviewService $reviewService
     ) {}
 
-    public function index($productId)
+    public function index(int|string $productId): JsonResponse
     {
-        try {
-            $payload = $this->reviewService->listByProduct($productId);
-
-            return $this->success($payload, 'Ürün değerlendirmeleri listelendi.');
-        } catch (ModelNotFoundException $e) {
-            return $this->error($e->getMessage(), 404);
-        }
+        return $this->handleNotFound(
+            fn () => $this->success(
+                $this->reviewService->listByProduct($productId),
+                'Ürün değerlendirmeleri listelendi.'
+            )
+        );
     }
 
-    public function store(Request $request, $productId)
+    public function store(StoreProductReviewRequest $request, int|string $productId): JsonResponse
     {
-        $validated = $request->validate([
-            'rating'  => 'required|integer|min:1|max:5',
-            'comment' => 'nullable|string|max:1000',
-        ]);
+        $validated = $request->validated();
 
-        try {
-            $review = $this->reviewService->upsertForUser(
-                (int) Auth::id(),
-                $productId,
-                (int) $validated['rating'],
-                $validated['comment'] ?? null
-            );
-
-            return $this->success($review, 'Değerlendirmeniz kaydedildi.', 201);
-        } catch (ModelNotFoundException $e) {
-            return $this->error($e->getMessage(), 404);
-        }
+        return $this->handleNotFound(
+            fn () => $this->success(
+                $this->reviewService->upsertForUser(
+                    (int) Auth::id(),
+                    $productId,
+                    (int) $validated['rating'],
+                    $validated['comment'] ?? null
+                ),
+                'Değerlendirmeniz kaydedildi.',
+                201
+            )
+        );
     }
 
-    public function destroy($productId)
+    public function destroy(int|string $productId): JsonResponse
     {
-        try {
+        return $this->handleNotFound(function () use ($productId) {
             $this->reviewService->deleteForUser((int) Auth::id(), $productId);
 
             return $this->success(null, 'Değerlendirmeniz silindi.');
+        });
+    }
+
+    private function handleNotFound(callable $callback): JsonResponse
+    {
+        try {
+            return $callback();
         } catch (ModelNotFoundException $e) {
             return $this->error($e->getMessage(), 404);
         }

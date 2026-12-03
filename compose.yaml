@@ -15,8 +15,9 @@ services:
     networks:
       - ecom_net
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-p${DB_PASSWORD:-password}"]
-      retries: 5
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${DB_PASSWORD:-password}"]
+      interval: 5s
+      retries: 10
       timeout: 5s
 
   api:
@@ -45,6 +46,11 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "php artisan --version >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      retries: 5
+      timeout: 5s
 
   storefront:
     build:
@@ -58,7 +64,8 @@ services:
     networks:
       - ecom_net
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   admin:
     build:
@@ -72,7 +79,8 @@ services:
     networks:
       - ecom_net
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 networks:
   ecom_net:

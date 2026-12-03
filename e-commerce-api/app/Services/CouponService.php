@@ -26,8 +26,14 @@ class CouponService
 
     public function create(array $data): Coupon
     {
+        $normalizedCode = strtoupper(trim((string) $data['code']));
+
+        if (Coupon::where('code', $normalizedCode)->exists()) {
+            throw new \InvalidArgumentException("'{$normalizedCode}' kupon kodu zaten mevcut.");
+        }
+
         $payload = [
-            'code'             => strtoupper(trim($data['code'])),
+            'code'             => $normalizedCode,
             'type'             => $data['type'],
             'value'            => round((float) $data['value'], 2),
             'min_order_amount' => isset($data['min_order_amount']) ? round((float) $data['min_order_amount'], 2) : 0.0,
@@ -58,6 +64,7 @@ class CouponService
         }
 
         $normalizedCode = strtoupper(trim($code));
+        $safeSubtotal = max(0.0, round($subtotal, 2));
 
         $query = Coupon::where('code', $normalizedCode);
         if ($lock) {
@@ -75,7 +82,7 @@ class CouponService
         }
 
         $minAmount = (float) ($coupon->min_order_amount ?? 0);
-        if ($subtotal < $minAmount) {
+        if ($safeSubtotal < $minAmount) {
             throw new \InvalidArgumentException(
                 "Bu kuponu kullanabilmek için sepet tutarı en az {$minAmount} TL olmalıdır."
             );
@@ -96,18 +103,23 @@ class CouponService
             }
         }
 
-        $discount = match ($coupon->type) {
+        $discountAmount = $this->calculateDiscountAmount($coupon, $safeSubtotal);
+
+        return [
+            'coupon'          => $coupon,
+            'discount_amount' => $discountAmount,
+        ];
+    }
+
+    private function calculateDiscountAmount(Coupon $coupon, float $subtotal): float
+    {
+        $rawDiscount = match ($coupon->type) {
             'percentage', 'percent' => round($subtotal * ((float) $coupon->value / 100), 2),
             'fixed'                 => round((float) $coupon->value, 2),
             default                 => throw new \InvalidArgumentException('Tanımsız kupon indirimi tipi.'),
         };
 
-        $discount = min(round($subtotal, 2), max(0.0, $discount));
-
-        return [
-            'coupon'          => $coupon,
-            'discount_amount' => round($discount, 2),
-        ];
+        return round(min($subtotal, max(0.0, $rawDiscount)), 2);
     }
 
     public function incrementUsage(Coupon $coupon): void

@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Product;
 use App\Models\ProductReview;
-use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 
@@ -18,10 +17,12 @@ class ReviewService
             throw new ModelNotFoundException('Ürün bulunamadı.');
         }
 
+        $safePerPage = max(1, min(100, $perPage));
+
         $paginator = ProductReview::with('user:id,name')
             ->where('product_id', $product->id)
             ->latest()
-            ->paginate($perPage);
+            ->paginate($safePerPage);
 
         $stats = ProductReview::where('product_id', $product->id)
             ->selectRaw('COUNT(*) as total_count, COALESCE(ROUND(AVG(rating), 2), 0) as average_rating')
@@ -51,15 +52,18 @@ class ReviewService
             throw new ModelNotFoundException('Ürün bulunamadı.');
         }
 
-        return DB::transaction(function () use ($userId, $product, $rating, $comment) {
+        $clampedRating = max(1, min(5, $rating));
+        $trimmedComment = $comment !== null ? trim($comment) : null;
+
+        return DB::transaction(function () use ($userId, $product, $clampedRating, $trimmedComment) {
             return ProductReview::updateOrCreate(
                 [
                     'user_id'    => $userId,
                     'product_id' => $product->id,
                 ],
                 [
-                    'rating'  => $rating,
-                    'comment' => $comment,
+                    'rating'  => $clampedRating,
+                    'comment' => $trimmedComment === '' ? null : $trimmedComment,
                 ]
             )->load('user:id,name');
         });

@@ -353,10 +353,44 @@ export default function App() {
   const handleVerifyEmail = async (code) => {
     try {
       setNotice('');
-      const verifiedUser = await verifyEmail(code);
-      if (verifiedUser) {
-        setUser((prev) => ({ ...prev, ...verifiedUser }));
+      const verifiedPayload = await verifyEmail(code);
+      const freshUser =
+        (await getCurrentUser()) ||
+        (verifiedPayload && typeof verifiedPayload === 'object'
+          ? verifiedPayload.user ?? verifiedPayload
+          : null);
+
+      if (freshUser) {
+        setUser((prev) => ({
+          ...prev,
+          ...freshUser,
+          email_verified_at:
+            freshUser.email_verified_at ??
+            prev?.email_verified_at ??
+            new Date().toISOString(),
+          is_email_verified: true,
+          is_verified: true,
+        }));
+
+        await Promise.allSettled([
+          refreshAddresses(freshUser),
+          refreshOrders(freshUser),
+          refreshFavorites(freshUser),
+        ]);
+      } else {
+        setUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                email_verified_at:
+                  prev.email_verified_at ?? new Date().toISOString(),
+                is_email_verified: true,
+                is_verified: true,
+              }
+            : prev
+        );
       }
+
       setNotice('E-posta adresiniz doğrulandı.');
       return true;
     } catch (err) {
