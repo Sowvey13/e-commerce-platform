@@ -4,28 +4,39 @@ API tabanlı e-ticaret MVP projesi. Backend (`e-commerce-api`) Laravel REST API 
 
 ## Proje Yapısı
 
-- `e-commerce-api/`: Laravel backend (REST API, Sanctum auth, sepet, adres, sipariş, fake ödeme, kupon, kampanya banner, blog/sayfa, yorum/favori, admin endpoints, feature testler)
-- `storefront/`: Müşteri arayüzü (ürün vitrini, arama/filtreleme, varyant/görsel detay, yorum & favoriler, misafir ve üye sepeti, kuponlu checkout, adres yönetimi, siparişlerim, fake ödeme ve iptal, blog & statik sayfalar)
+- `e-commerce-api/`: Laravel backend (REST API, Sanctum auth, sepet, adres, sipariş, sahte ödeme, kupon, kampanya banner, blog/sayfa, yorum/favori, admin uç noktaları, feature testler)
+- `storefront/`: Müşteri arayüzü (ürün vitrini, arama/filtreleme, varyant ve görsel detay, yorum ve favoriler, misafir ve üye sepeti, kuponlu checkout, adres yönetimi, siparişlerim, sahte ödeme ve iptal, blog ve statik sayfalar)
 - `admin/`: Yönetim paneli (ürün, kategori, banner, kupon, blog, statik sayfa, kullanıcı listesi, kullanıcı sipariş geçmişi ve sipariş durum güncelleme)
 
 ## Gereksinimler
 
-- Docker & Docker Compose
-- Node.js 18+ & npm (yerel/ayrı çalıştırma senaryoları için)
+- Docker ve Docker Compose (makinede ayrıca PHP veya Composer kurulumu gerekmez)
 
-## Kurulum ve Çalıştırma
+## Sıfırdan Kurulum ve Çalıştırma
 
-Tüm adımlar proje ana dizininden (`e-commerce-platform`) yürütülür:
+Repoyu klonladıktan sonra tüm komutları proje kök dizininden sırasıyla çalıştır:
 
-1. Ortam dosyasını oluştur:
-   - `cp .env.example .env`
-2. Konteynerleri ayağa kaldır:
-   - `docker compose up -d`
-3. Gerekirse uygulama anahtarı üret ve veritabanını sıfırdan kurup seed'le:
-   - `docker compose exec api php artisan key:generate`
-   - `docker compose exec api php artisan migrate:fresh --seed`
+1. Backend ortam dosyasını oluştur:
+```bash
+cp e-commerce-api/.env.example e-commerce-api/.env
+```
 
-## Yerel Geliştirme Adresleri
+2. İmajları derle ve servisleri ayağa kaldır (bağımlılıklar Docker içinde kurulur):
+```bash
+docker compose up -d --build
+```
+
+3. Uygulama anahtarını (`APP_KEY`) üret:
+```bash
+docker compose exec api php artisan key:generate
+```
+
+4. Veritabanı tablolarını oluştur ve başlangıç verilerini (seed) yükle:
+```bash
+docker compose exec api php artisan migrate:fresh --seed
+```
+
+## Yerel Adresler
 
 - **Backend API:** `http://localhost:8080`
 - **Storefront:** `http://localhost:5175`
@@ -39,4 +50,6 @@ Tüm adımlar proje ana dizininden (`e-commerce-platform`) yürütülür:
 
 ## Testleri Çalıştırma
 
-- `docker compose exec api php artisan test`
+```bash
+docker compose exec api php artisan test
+```
