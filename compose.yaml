@@ -20,20 +20,27 @@ services:
       retries: 10
       timeout: 5s
 
+  composer:
+    image: 'composer:2'
+    working_dir: /app
+    volumes:
+      - './e-commerce-api:/app'
+    command: >
+      sh -c "if [ ! -f vendor/autoload.php ]; then
+        composer install --no-interaction --prefer-dist --no-interaction;
+      fi"
+    networks:
+      - ecom_net
+
   api:
     build:
-      context: './e-commerce-api/vendor/laravel/sail/runtimes/8.5'
-      dockerfile: Dockerfile
-      args:
-        WWWGROUP: '${WWWGROUP:-1000}'
-    image: 'sail-8.5/app'
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
+      context: './e-commerce-api'
+      dockerfile: 'Dockerfile'
+    image: 'ecom-api:latest'
     ports:
-      - '${APP_PORT:-8080}:80'
+      - '${APP_PORT:-8080}:8000'
     environment:
-      WWWUSER: '${WWWUSER:-1000}'
-      LARAVEL_SAIL: 1
+      DB_CONNECTION: mysql
       DB_HOST: mysql
       DB_PORT: 3306
       DB_DATABASE: '${DB_DATABASE:-laravel}'
@@ -46,6 +53,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      composer:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "php artisan --version >/dev/null 2>&1 || exit 1"]
       interval: 10s
