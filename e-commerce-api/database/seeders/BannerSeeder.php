@@ -9,17 +9,47 @@ class BannerSeeder extends Seeder
 {
     public function run(): void
     {
-        Banner::updateOrCreate(
+        $heroUrls = [
+            '/images/banner/banner.jpeg',
+            '/images/banner/banner2.jpeg',
+        ];
+
+        Banner::whereNotIn('image_url', $heroUrls)->delete();
+
+        $bannersData = [
             [
-                'position'  => 'hero',
-                'image_url' => '/images/banner/banner.jpeg',
+                'title'      => null,
+                'subtitle'   => null,
+                'image_url'  => '/images/banner/banner.jpeg',
+                'image_path' => null,
+                'link_url'   => '/products',
+                'position'   => 'hero',
+                'sort_order' => 0,
+                'is_active'  => true,
+                'status'     => 'active',
+                'starts_at'  => null,
+                'ends_at'    => null,
             ],
             [
                 'title'      => null,
-                'link_url'   => null,
-                'sort_order' => 0,
+                'subtitle'   => null,
+                'image_url'  => '/images/banner/banner2.jpeg',
+                'image_path' => null,
+                'link_url'   => '/products/1',
+                'position'   => 'hero',
+                'sort_order' => 1,
                 'is_active'  => true,
-            ]
-        );
+                'status'     => 'active',
+                'starts_at'  => null,
+                'ends_at'    => null,
+            ],
+        ];
+
+        foreach ($bannersData as $banner) {
+            Banner::updateOrCreate(
+                ['image_url' => $banner['image_url']],
+                $banner
+            );
+        }
     }
 }

@@ -1,28 +1,73 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   createProductReview,
   deleteProductReview,
   getProductById,
   getProductReviews,
+  getProducts,
+  getStorefrontSections,
   updateProduct,
 } from '../services/api';
 
-const PRESET_IMAGES = [
-  '/images/telefon.jpg',
-  '/images/kulaklik.jpg',
-  '/images/kitap.jpg',
-];
+const PRESET_IMAGES = ['/images/telefon.jpg', '/images/kulaklik.jpg', '/images/kitap.jpg'];
+const STAFF_ROLES = ['admin', 'editor'];
+const RELATED_EXCLUDED_KEY = 'admin_related_excluded_ids';
+const API_ORIGIN = (import.meta.env.VITE_API_ORIGIN || 'http://localhost:8080').replace(/\/+$/, '');
+
+const getRole = (user) => String(user?.role ?? '').trim().toLowerCase();
+const isStaffUser = (user) => STAFF_ROLES.includes(getRole(user));
+const toNumber = (val, fallback = 0) => (Number.isFinite(Number(val)) ? Number(val) : fallback);
+
+function loadExcludedRelatedIds() {
+  try {
+    const raw = localStorage.getItem(RELATED_EXCLUDED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function extractApiExcludedIds(sections) {
+  if (!Array.isArray(sections)) return null;
+  if (sections.length === 0) return new Set(['*']);
+
+  const related = sections.find(
+    (s) => String(s?.section_key ?? s?.key ?? '') === 'product_detail_related'
+  );
+  if (!related) return new Set(['*']);
+  if (related.is_active === false) return new Set(['*']);
+
+  const rawList =
+    related.excluded_product_ids ??
+    related.settings?.excluded_product_ids ??
+    [];
+  return new Set(Array.isArray(rawList) ? rawList.map(String) : []);
+}
+
+function formatTL(value) {
+  const num = toNumber(value, 0);
+  return `${num.toLocaleString('tr-TR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} TL`;
+}
+
+function resolveImageUrl(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+  if (trimmed.startsWith('/storage/')) return `${API_ORIGIN}${trimmed}`;
+  return trimmed;
+}
 
 function extractImages(product) {
   if (!product) return [];
   if (Array.isArray(product.images) && product.images.length > 0) {
     return product.images
-      .map((img) =>
-        typeof img === 'string'
-          ? img
-          : img?.url ?? img?.image_url ?? img?.path ?? null
-      )
+      .map((img) => (typeof img === 'string' ? img : img?.url ?? img?.image_url ?? img?.path ?? null))
       .filter(Boolean);
   }
   const single = product.image_url ?? product.gorsel_url ?? product.image ?? null;
@@ -36,63 +81,67 @@ function extractVariants(product) {
   return [];
 }
 
-function extractReviewsPayload(reviewsData) {
-  if (Array.isArray(reviewsData)) {
-    return {
-      items: reviewsData,
-      summary: null,
-    };
-  }
-
+function extractReviewsPayload(raw) {
+  if (Array.isArray(raw)) return { items: raw, summary: null };
   const root =
-    reviewsData && typeof reviewsData === 'object'
-      ? reviewsData.data &&
-        typeof reviewsData.data === 'object' &&
-        !Array.isArray(reviewsData.data)
-        ? reviewsData.data
-        : reviewsData
+    raw && typeof raw === 'object'
+      ? raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data)
+        ? raw.data
+        : raw
       : {};
-
-  const rawItems = Array.isArray(root.items)
+  const items = Array.isArray(root.items)
     ? root.items
     : Array.isArray(root.data)
       ? root.data
-      : Array.isArray(reviewsData?.data)
-        ? reviewsData.data
+      : Array.isArray(raw?.data)
+        ? raw.data
         : [];
-
-  const summary =
-    root.summary && typeof root.summary === 'object' ? root.summary : null;
-
-  return {
-    items: rawItems,
-    summary,
-  };
+  const summary = root.summary && typeof root.summary === 'object' ? root.summary : null;
+  return { items, summary };
 }
 
-function extractReviewRating(review) {
-  const val = Number(review?.rating ?? review?.puan ?? 0);
-  return Number.isNaN(val) ? 0 : val;
+function HeartSvg({ filled }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <path
+        d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+        fill={filled ? '#ef4444' : 'none'}
+        stroke="#ef4444"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 export default function ProductDetailPage({
   user,
+  products = [],
   favorites = [],
   onAddToCart,
   onToggleFavorite,
   onProductUpdated,
 }) {
   const { id } = useParams();
+  const navigate = useNavigate();
 
   const [product, setProduct] = useState(null);
+  const [fallbackProducts, setFallbackProducts] = useState([]);
+  const [excludedIds, setExcludedIds] = useState(() => loadExcludedRelatedIds());
   const [reviews, setReviews] = useState([]);
   const [reviewSummary, setReviewSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-  const [selectedVariantId, setSelectedVariantId] = useState('');
+  const [imageIndex, setImageIndex] = useState(0);
+  const [variantId, setVariantId] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [buyingNow, setBuyingNow] = useState(false);
+
+  const [relatedOffset, setRelatedOffset] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(3);
+  const relatedTrackRef = useRef(null);
+  const [stepPx, setStepPx] = useState(0);
 
   const [newImageUrl, setNewImageUrl] = useState('');
   const [imageSaving, setImageSaving] = useState(false);
@@ -101,203 +150,216 @@ export default function ProductDetailPage({
 
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
-  const [reviewSubmitting, setReviewSubmitting] = useState(false);
-  const [reviewError, setReviewError] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewNotice, setReviewNotice] = useState('');
+  const [reviewError, setReviewError] = useState('');
 
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = getRole(user) === 'admin';
+  const canViewStock = isStaffUser(user);
 
   const reloadReviews = async (productId) => {
-    const raw = await getProductReviews(productId).catch(() => null);
-    const parsed = extractReviewsPayload(raw);
+    const parsed = extractReviewsPayload(await getProductReviews(productId).catch(() => null));
     setReviews(parsed.items);
     setReviewSummary(parsed.summary);
-    return parsed;
   };
 
   useEffect(() => {
     let active = true;
+    const syncExcluded = async () => {
+      const sections = await getStorefrontSections();
+      if (!active) return;
+      const apiExcluded = extractApiExcludedIds(sections);
+      setExcludedIds(apiExcluded ?? new Set(['*']));
+    };
 
-    async function loadDetail() {
+    syncExcluded();
+    window.addEventListener('storage', syncExcluded);
+    window.addEventListener('focus', syncExcluded);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', syncExcluded);
+      window.removeEventListener('focus', syncExcluded);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
       try {
         setLoading(true);
         setError('');
-        setSelectedImageIndex(0);
-        setSelectedVariantId('');
+        setImageIndex(0);
+        setVariantId('');
         setQuantity(1);
+        setRelatedOffset(0);
         setImageNotice('');
         setImageError('');
-        setReviewError('');
         setReviewNotice('');
+        setReviewError('');
 
         const [productData, reviewsRaw] = await Promise.all([
           getProductById(id),
           getProductReviews(id).catch(() => null),
         ]);
-
         if (!active) return;
 
         setProduct(productData);
-        const parsedReviews = extractReviewsPayload(reviewsRaw);
-        setReviews(parsedReviews.items);
-        setReviewSummary(parsedReviews.summary);
+        const parsed = extractReviewsPayload(reviewsRaw);
+        setReviews(parsed.items);
+        setReviewSummary(parsed.summary);
 
         const variants = extractVariants(productData);
         if (variants.length > 0) {
-          const defaultVariant =
-            variants.find((v) => v.is_default || v.default) || variants[0];
-          setSelectedVariantId(String(defaultVariant.id));
+          const def = variants.find((v) => v.is_default || v.default) || variants[0];
+          setVariantId(String(def.id));
         }
       } catch (err) {
-        if (active) {
-          setError(err.message || 'Ürün detayı yüklenemedi.');
-        }
+        if (active) setError(err.message || 'Ürün detayı yüklenemedi.');
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
-    }
-
-    if (id) {
-      loadDetail();
-    }
-
+    })();
     return () => {
       active = false;
     };
   }, [id]);
 
-  const variants = extractVariants(product);
-  const activeVariant =
-    variants.find((v) => String(v.id) === String(selectedVariantId)) || null;
+  useEffect(() => {
+    if (Array.isArray(products) && products.length > 1) return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await getProducts({ page: 1 });
+        if (!active) return;
+        setFallbackProducts(Array.isArray(res?.items) ? res.items : []);
+      } catch {
+        return;
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [products]);
 
+  useEffect(() => {
+    const syncViewport = () => {
+      if (window.innerWidth <= 640) setVisibleCount(1);
+      else if (window.innerWidth <= 920) setVisibleCount(2);
+      else setVisibleCount(3);
+    };
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, []);
+
+  const catalogSource = Array.isArray(products) && products.length > 1 ? products : fallbackProducts;
+  const activeProductId = String(product?.id ?? id);
+
+  const otherProducts = useMemo(() => {
+    if (excludedIds.has('*')) return [];
+    const seen = new Set();
+    return (catalogSource || []).filter((item) => {
+      const itemId = String(item?.id ?? item?.slug ?? '');
+      if (!itemId || itemId === activeProductId || excludedIds.has(itemId) || seen.has(itemId)) {
+        return false;
+      }
+      seen.add(itemId);
+      return true;
+    });
+  }, [catalogSource, activeProductId, excludedIds]);
+
+  const maxRelatedOffset = Math.max(0, otherProducts.length - visibleCount);
+
+  useEffect(() => {
+    setRelatedOffset((prev) => Math.min(prev, maxRelatedOffset));
+  }, [maxRelatedOffset]);
+
+  useEffect(() => {
+    const measure = () => {
+      const track = relatedTrackRef.current;
+      if (!track || !track.firstElementChild) return;
+      const cardRect = track.firstElementChild.getBoundingClientRect();
+      const styles = window.getComputedStyle(track);
+      const gap = parseFloat(styles.columnGap || styles.gap || '16') || 16;
+      setStepPx(cardRect.width + gap);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [otherProducts.length, visibleCount, loading]);
+
+  const variants = extractVariants(product);
+  const activeVariant = variants.find((v) => String(v.id) === String(variantId)) || null;
   const images = extractImages(product);
-  const hasImages = images.length > 0;
-  const activeImage = hasImages ? images[selectedImageIndex] || images[0] : null;
+  const safeImageIndex = images.length ? Math.min(Math.max(0, imageIndex), images.length - 1) : 0;
+  const activeImage = resolveImageUrl(images[safeImageIndex] ?? null);
 
   const title = product?.name ?? product?.isim ?? `Ürün #${id}`;
   const description = product?.description ?? product?.aciklama ?? '';
-  const categoryName =
-    product?.category?.name ??
-    product?.category?.isim ??
-    product?.category_name ??
-    null;
+  const categoryName = product?.category?.name ?? product?.category?.isim ?? product?.category_name ?? null;
 
-  const basePrice = Number(
-    activeVariant?.price ?? product?.price ?? product?.fiyat ?? 0
-  );
-  const rawDiscount =
-    activeVariant?.discount_price ??
-    product?.discount_price ??
-    product?.indirimli_fiyat ??
-    null;
-  const discountPrice =
-    rawDiscount !== null && rawDiscount !== '' && Number(rawDiscount) > 0
-      ? Number(rawDiscount)
-      : null;
-  const hasDiscount = discountPrice !== null && discountPrice < basePrice;
-  const displayPrice = hasDiscount ? discountPrice : basePrice;
+  const basePrice = toNumber(activeVariant?.price ?? product?.price ?? product?.fiyat);
+  const rawDiscount = activeVariant?.discount_price ?? product?.discount_price ?? product?.indirimli_fiyat;
+  const discountPrice = rawDiscount !== null && rawDiscount !== '' && toNumber(rawDiscount) > 0 ? toNumber(rawDiscount) : null;
+  const displayPrice = discountPrice !== null && discountPrice < basePrice ? discountPrice : basePrice;
 
   const totalProductStock =
     variants.length > 0
-      ? variants.reduce((sum, v) => sum + Number(v.stock ?? v.stok ?? 0), 0)
-      : Number(product?.stock ?? product?.stok ?? 0);
+      ? variants.reduce((sum, v) => sum + toNumber(v.stock ?? v.stok), 0)
+      : toNumber(product?.stock ?? product?.stok);
 
-  const stock = activeVariant
-    ? Number(activeVariant.stock ?? activeVariant.stok ?? 0)
-    : totalProductStock;
+  const variantStockRaw = activeVariant?.stock ?? activeVariant?.stok;
+  const hasVariantStock = variantStockRaw !== null && variantStockRaw !== undefined;
+  const stock = hasVariantStock ? toNumber(variantStockRaw) : totalProductStock;
+
+  const isInStock = activeVariant
+    ? typeof activeVariant.in_stock === 'boolean'
+      ? activeVariant.in_stock
+      : hasVariantStock
+        ? stock > 0
+        : totalProductStock > 0
+    : typeof product?.in_stock === 'boolean'
+      ? product.in_stock
+      : totalProductStock > 0;
+
+  const maxQty = canViewStock && stock > 0 ? stock : 99;
 
   useEffect(() => {
-    if (stock <= 0) {
-      setQuantity(1);
-      return;
-    }
-    setQuantity((prev) => Math.min(Math.max(1, Number(prev) || 1), stock));
-  }, [stock]);
+    setQuantity((prev) => (isInStock ? Math.min(Math.max(1, toNumber(prev, 1)), maxQty) : 1));
+  }, [isInStock, maxQty]);
 
   const isFavorite = favorites.some(
     (fav) => String(fav.product_id ?? fav.product?.id ?? fav.id) === String(id)
   );
 
   const userReview = user
-    ? reviews.find(
-        (rev) =>
-          String(rev.user_id ?? rev.user?.id ?? '') === String(user.id ?? '')
-      ) || null
+    ? reviews.find((rev) => String(rev.user_id ?? rev.user?.id ?? '') === String(user.id ?? '')) || null
     : null;
-
-  const hasUserReview = Boolean(userReview);
 
   useEffect(() => {
     if (!userReview) return;
-    const existingRating = extractReviewRating(userReview);
-    if (existingRating >= 1 && existingRating <= 5) {
-      setRating(existingRating);
-    }
+    const score = toNumber(userReview.rating ?? userReview.puan);
+    if (score >= 1 && score <= 5) setRating(score);
     setComment(userReview.comment ?? userReview.yorum ?? '');
   }, [userReview]);
 
-  const validRatings = reviews
-    .map(extractReviewRating)
-    .filter((r) => r >= 1 && r <= 5);
+  const ratings = reviews.map((r) => toNumber(r?.rating ?? r?.puan)).filter((n) => n >= 1 && n <= 5);
+  const averageRating =
+    reviewSummary?.average_rating ??
+    (ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : toNumber(product?.average_rating ?? product?.rating_avg));
+  const reviewCount =
+    reviewSummary?.reviews_count ?? (reviews.length || toNumber(product?.reviews_count ?? product?.rating_count));
 
-  const computedAverage =
-    reviewSummary?.average_rating !== undefined &&
-    reviewSummary?.average_rating !== null
-      ? Number(reviewSummary.average_rating) || 0
-      : validRatings.length > 0
-        ? validRatings.reduce((sum, r) => sum + r, 0) / validRatings.length
-        : Number(product?.average_rating ?? product?.rating_avg ?? 0) || 0;
-
-  const totalReviewCount =
-    reviewSummary?.reviews_count !== undefined &&
-    reviewSummary?.reviews_count !== null
-      ? Number(reviewSummary.reviews_count) || 0
-      : reviews.length > 0
-        ? reviews.length
-        : Number(product?.reviews_count ?? product?.rating_count ?? 0) || 0;
-
-  const handleDecreaseQty = () => {
-    setQuantity((prev) => Math.max(1, Number(prev) - 1));
-  };
-
-  const handleIncreaseQty = () => {
-    if (stock <= 0) return;
-    setQuantity((prev) => Math.min(stock, Number(prev) + 1));
-  };
-
-  const handleAddClick = () => {
-    if (!product || stock <= 0) return;
-    const safeQty = Math.max(1, Math.min(Number(quantity) || 1, stock));
-    onAddToCart?.(
-      product,
-      safeQty,
-      activeVariant ? activeVariant.id : null
-    );
-  };
-
-  const persistImages = async (nextImages, successMessage) => {
+  const persistImages = async (nextImages, noticeText) => {
     if (!product) return;
-
     try {
       setImageSaving(true);
       setImageError('');
       setImageNotice('');
-
-      const updated = await updateProduct(product.id ?? id, {
-        images: nextImages,
-      });
-
-      const mergedProduct = {
-        ...product,
-        ...(updated && typeof updated === 'object' ? updated : {}),
-        images: nextImages,
-      };
-
-      setProduct(mergedProduct);
-      setSelectedImageIndex(0);
-      setImageNotice(successMessage);
+      const updated = await updateProduct(product.id ?? id, { images: nextImages });
+      setProduct({ ...product, ...(updated && typeof updated === 'object' ? updated : {}), images: nextImages });
+      setImageIndex(0);
+      setImageNotice(noticeText);
       onProductUpdated?.();
     } catch (err) {
       setImageError(err.message || 'Görsel güncellenemedi.');
@@ -306,66 +368,44 @@ export default function ProductDetailPage({
     }
   };
 
-  const handleQuickAddImage = async (path) => {
-    if (!path || imageSaving) return;
-    const nextImages = [...images, path];
-    await persistImages(nextImages, 'Görsel eklendi.');
-  };
-
-  const handleFilePick = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setNewImageUrl(`/images/${file.name}`);
-  };
-
-  const handleAddImage = async (e) => {
-    e.preventDefault();
-    const trimmed = newImageUrl.trim();
-    if (!trimmed) return;
-
-    const nextImages = [...images, trimmed];
-    await persistImages(nextImages, 'Görsel eklendi.');
-    setNewImageUrl('');
-  };
-
-  const handleRemoveImage = async (indexToRemove) => {
-    const nextImages = images.filter((_, idx) => idx !== indexToRemove);
-    await persistImages(nextImages, 'Görsel kaldırıldı.');
+  const handleBuyNow = async () => {
+    if (!isInStock || buyingNow) return;
+    try {
+      setBuyingNow(true);
+      await onAddToCart?.(
+        product,
+        Math.max(1, Math.min(quantity, maxQty)),
+        activeVariant?.id ?? null
+      );
+      navigate('/cart');
+    } finally {
+      setBuyingNow(false);
+    }
   };
 
   const handleReviewSubmit = async (e) => {
     e.preventDefault();
     if (!user) return;
-
     try {
-      setReviewSubmitting(true);
+      setReviewBusy(true);
       setReviewError('');
       setReviewNotice('');
-
-      await createProductReview(id, {
-        rating: Number(rating),
-        comment: comment.trim(),
-      });
-
+      await createProductReview(id, { rating: Number(rating), comment: comment.trim() });
       await reloadReviews(id);
-      setReviewNotice(
-        hasUserReview ? 'Yorum ve puanınız güncellendi.' : 'Yorumunuz kaydedildi.'
-      );
+      setReviewNotice(userReview ? 'Yorum ve puanınız güncellendi.' : 'Yorumunuz kaydedildi.');
     } catch (err) {
       setReviewError(err.message || 'Yorum kaydedilemedi.');
     } finally {
-      setReviewSubmitting(false);
+      setReviewBusy(false);
     }
   };
 
-  const handleDeleteMyReview = async () => {
+  const handleDeleteReview = async () => {
     if (!user) return;
-
     try {
-      setReviewSubmitting(true);
+      setReviewBusy(true);
       setReviewError('');
       setReviewNotice('');
-
       await deleteProductReview(id);
       await reloadReviews(id);
       setComment('');
@@ -374,7 +414,7 @@ export default function ProductDetailPage({
     } catch (err) {
       setReviewError(err.message || 'Yorum silinemedi.');
     } finally {
-      setReviewSubmitting(false);
+      setReviewBusy(false);
     }
   };
 
@@ -384,61 +424,67 @@ export default function ProductDetailPage({
         <div>
           <h1 className="page-title">{loading ? 'Ürün Detayı' : title}</h1>
           <div className="form-row-inline">
-            {categoryName && (
-              <p className="page-subtitle">Kategori: {categoryName}</p>
-            )}
-            {!loading && totalReviewCount > 0 && (
+            {categoryName && <p className="page-subtitle">Kategori: {categoryName}</p>}
+            {!loading && reviewCount > 0 && (
               <span className="status-badge">
-                ★ {computedAverage.toFixed(1)} / 5 ({totalReviewCount} değerlendirme)
+                ★ {Number(averageRating).toFixed(1)} / 5 ({reviewCount} değerlendirme)
               </span>
             )}
           </div>
         </div>
-
         <div className="page-header-actions">
-          <Link to="/cart" className="btn-secondary nav-link">
-            Sepete Git
-          </Link>
-          <Link to="/" className="btn-secondary nav-link">
-            Ürünlere Dön
-          </Link>
+          <Link to="/cart" className="btn-secondary nav-link">Sepete Git</Link>
+          <Link to="/products" className="btn-secondary nav-link">Ürünlere Dön</Link>
         </div>
       </div>
 
       {loading && <p className="empty-state">Ürün detayı yükleniyor...</p>}
-
       {!loading && error && (
-        <div className="card-panel">
-          <p className="error-text">{error}</p>
-        </div>
+        <div className="card-panel"><p className="error-text">{error}</p></div>
       )}
 
       {!loading && !error && product && (
         <>
           <section className="card-panel">
-            <div className={hasImages ? 'form-grid-2' : 'form-stack'}>
-              {hasImages && (
-                <div className="form-stack">
-                  {activeImage && (
-                    <img
-                      src={activeImage}
-                      alt={title}
-                      className="product-detail-image"
-                    />
-                  )}
-
+            <div className={images.length ? 'form-grid-2' : 'form-stack'}>
+              {images.length > 0 && (
+                <div className="detail-gallery">
+                  <div className="detail-media">
+                    {activeImage && <img src={activeImage} alt={title} className="product-detail-image" />}
+                    {images.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          className="detail-arrow detail-arrow-prev"
+                          aria-label="Önceki görsel"
+                          onClick={() => setImageIndex((i) => (i - 1 + images.length) % images.length)}
+                        >
+                          ‹
+                        </button>
+                        <button
+                          type="button"
+                          className="detail-arrow detail-arrow-next"
+                          aria-label="Sonraki görsel"
+                          onClick={() => setImageIndex((i) => (i + 1) % images.length)}
+                        >
+                          ›
+                        </button>
+                      </>
+                    )}
+                  </div>
                   {images.length > 1 && (
-                    <div className="form-row-inline">
+                    <div className="detail-thumbs" role="tablist" aria-label="Ürün görselleri">
                       {images.map((imgUrl, idx) => (
                         <button
                           key={imgUrl + idx}
                           type="button"
-                          className={
-                            idx === selectedImageIndex ? '' : 'btn-secondary'
-                          }
-                          onClick={() => setSelectedImageIndex(idx)}
+                          role="tab"
+                          aria-selected={idx === safeImageIndex}
+                          aria-label={`Görsel ${idx + 1}`}
+                          className={`detail-thumb-btn ${idx === safeImageIndex ? 'is-active' : ''}`}
+                          onClick={() => setImageIndex(idx)}
                         >
-                          Görsel {idx + 1}
+                          <img src={resolveImageUrl(imgUrl)} alt={`${title} ${idx + 1}`} className="detail-thumb-img" />
                         </button>
                       ))}
                     </div>
@@ -448,75 +494,72 @@ export default function ProductDetailPage({
 
               <div className="form-stack">
                 <div className="product-price-row">
-                  <span className="product-price">
-                    {displayPrice.toFixed(2)} TL
-                  </span>
-                  {hasDiscount && (
-                    <span className="product-old-price">
-                      {basePrice.toFixed(2)} TL
-                    </span>
+                  <span className="product-price">{formatTL(displayPrice)}</span>
+                  {discountPrice !== null && discountPrice < basePrice && (
+                    <span className="product-old-price">{formatTL(basePrice)}</span>
                   )}
                 </div>
 
-                <div className="product-stock">
-                  {activeVariant
-                    ? `${activeVariant.name ?? activeVariant.title} Stok: ${stock} adet • Total Stok: ${totalProductStock} adet`
-                    : `Total Stok: ${stock} adet`}
-                </div>
-
-                {description && (
-                  <p className="empty-state">{description}</p>
-                )}
-
-                {variants.length > 0 && (
-                  <div className="form-field">
-                    <label htmlFor="product-variant">Varyant Seç</label>
-                    <select
-                      id="product-variant"
-                      value={selectedVariantId}
-                      onChange={(e) => setSelectedVariantId(e.target.value)}
-                    >
-                      {variants.map((variant) => {
-                        const vName =
-                          variant.name ??
-                          variant.title ??
-                          `Varyant #${variant.id}`;
-                        const vStock = Number(
-                          variant.stock ?? variant.stok ?? 0
-                        );
-                        return (
-                          <option key={variant.id} value={variant.id}>
-                            {vName} ({vStock} adet)
-                          </option>
-                        );
-                      })}
-                    </select>
+                {canViewStock && (
+                  <div className="product-stock">
+                    {activeVariant
+                      ? `${activeVariant.name ?? activeVariant.title} Stok: ${stock} adet • Total Stok: ${totalProductStock} adet`
+                      : `Total Stok: ${totalProductStock} adet`}
                   </div>
                 )}
 
-                {stock > 0 && (
+                {description && <p className="empty-state">{description}</p>}
+
+                {variants.length > 0 && (
+                  <div className="form-field">
+                    <div className="variant-selector-head">
+                      <span className="variant-selector-label">Varyant Seç</span>
+                      {activeVariant && (
+                        <span className="item-meta">
+                          {activeVariant.name ?? activeVariant.title}
+                        </span>
+                      )}
+                    </div>
+                    <div className="variant-pill-list" role="radiogroup" aria-label="Varyant seçimi">
+                      {variants.map((variant) => {
+                        const vName = variant.name ?? variant.title ?? `Varyant #${variant.id}`;
+                        const vStock = variant.stock ?? variant.stok;
+                        const showCount = canViewStock && vStock !== null && vStock !== undefined;
+                        const isSelected = String(variant.id) === String(variantId);
+                        const vOutOfStock =
+                          typeof variant.in_stock === 'boolean'
+                            ? !variant.in_stock
+                            : vStock !== null && vStock !== undefined
+                              ? toNumber(vStock) <= 0
+                              : false;
+
+                        return (
+                          <button
+                            key={variant.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            className={`variant-pill ${isSelected ? 'is-selected' : ''} ${vOutOfStock ? 'is-out' : ''}`}
+                            onClick={() => setVariantId(String(variant.id))}
+                          >
+                            <span>{vName}</span>
+                            {showCount && (
+                              <span className="variant-pill-meta">{toNumber(vStock)} adet</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {isInStock && (
                   <div className="form-field">
                     <label>Adet</label>
                     <div className="qty-controls">
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        disabled={quantity <= 1}
-                        onClick={handleDecreaseQty}
-                      >
-                        -
-                      </button>
-
+                      <button type="button" className="btn-secondary" disabled={quantity <= 1} onClick={() => setQuantity((q) => Math.max(1, q - 1))}>-</button>
                       <span className="qty-value">{quantity}</span>
-
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        disabled={quantity >= stock}
-                        onClick={handleIncreaseQty}
-                      >
-                        +
-                      </button>
+                      <button type="button" className="btn-secondary" disabled={canViewStock && stock > 0 && quantity >= stock} onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))}>+</button>
                     </div>
                   </div>
                 )}
@@ -524,19 +567,29 @@ export default function ProductDetailPage({
                 <div className="product-actions">
                   <button
                     type="button"
-                    disabled={stock <= 0}
-                    onClick={handleAddClick}
+                    disabled={!isInStock || buyingNow}
+                    onClick={() => onAddToCart?.(product, Math.max(1, Math.min(quantity, maxQty)), activeVariant?.id ?? null)}
                   >
-                    {stock > 0 ? 'Sepete Ekle' : 'Tükendi'}
+                    {isInStock ? 'Sepete Ekle' : 'Tükendi'}
                   </button>
-
+                  {isInStock && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-buy-now"
+                      disabled={buyingNow}
+                      onClick={handleBuyNow}
+                    >
+                      {buyingNow ? 'Yönlendiriliyor...' : 'Hemen Al'}
+                    </button>
+                  )}
                   {onToggleFavorite && (
                     <button
                       type="button"
-                      className="btn-secondary"
+                      className={`btn-secondary detail-fav-btn ${isFavorite ? 'is-favorite' : ''}`}
                       onClick={() => onToggleFavorite(product.id ?? Number(id))}
                     >
-                      {isFavorite ? '♥ Favoride' : '♡ Favoriye Ekle'}
+                      <HeartSvg filled={isFavorite} />
+                      {isFavorite ? 'Favoride' : 'Favoriye Ekle'}
                     </button>
                   )}
                 </div>
@@ -547,7 +600,6 @@ export default function ProductDetailPage({
           {isAdmin && (
             <section className="card-panel">
               <h2 className="section-title">Görsel Yönetimi (Admin)</h2>
-
               {imageNotice && <div className="notice-banner">{imageNotice}</div>}
               {imageError && <p className="error-text">{imageError}</p>}
 
@@ -555,42 +607,44 @@ export default function ProductDetailPage({
                 <label>Hızlı Görsel Seçici</label>
                 <div className="form-row-inline">
                   {PRESET_IMAGES.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      className="btn-secondary"
-                      disabled={imageSaving}
-                      onClick={() => handleQuickAddImage(preset)}
-                    >
+                    <button key={preset} type="button" className="btn-secondary" disabled={imageSaving} onClick={() => persistImages([...images, preset], 'Görsel eklendi.')}>
                       + {preset.split('/').pop()}
                     </button>
                   ))}
-
                   <label className="btn-secondary nav-link">
                     Dosya Seç
                     <input
                       type="file"
                       accept="image/*"
-                      onChange={handleFilePick}
                       disabled={imageSaving}
                       hidden
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) setNewImageUrl(`/images/${file.name}`);
+                      }}
                     />
                   </label>
                 </div>
               </div>
 
-              <form onSubmit={handleAddImage} className="form-row-inline">
+              <form
+                className="form-row-inline"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = newImageUrl.trim();
+                  if (!trimmed) return;
+                  persistImages([...images, trimmed], 'Görsel eklendi.');
+                  setNewImageUrl('');
+                }}
+              >
                 <input
                   type="text"
                   placeholder="Görsel URL veya yol gir (örn: /images/urun.jpg)"
                   value={newImageUrl}
-                  onChange={(e) => setNewImageUrl(e.target.value)}
                   disabled={imageSaving}
+                  onChange={(e) => setNewImageUrl(e.target.value)}
                 />
-                <button
-                  type="submit"
-                  disabled={imageSaving || !newImageUrl.trim()}
-                >
+                <button type="submit" disabled={imageSaving || !newImageUrl.trim()}>
                   {imageSaving ? 'Kaydediliyor...' : 'Görsel Ekle'}
                 </button>
               </form>
@@ -606,13 +660,7 @@ export default function ProductDetailPage({
                           <strong>Görsel #{idx + 1}</strong>
                           <span className="item-meta">{imgUrl}</span>
                         </div>
-
-                        <button
-                          type="button"
-                          className="btn-danger"
-                          disabled={imageSaving}
-                          onClick={() => handleRemoveImage(idx)}
-                        >
+                        <button type="button" className="btn-danger" disabled={imageSaving} onClick={() => persistImages(images.filter((_, i) => i !== idx), 'Görsel kaldırıldı.')}>
                           Kaldır
                         </button>
                       </div>
@@ -625,16 +673,9 @@ export default function ProductDetailPage({
 
           <section className="card-panel">
             <div className="section-header-row">
-              <h2 className="section-title">
-                Değerlendirmeler ve Yorumlar ({totalReviewCount})
-              </h2>
-              {totalReviewCount > 0 && (
-                <span className="status-badge">
-                  Ortalama: ★ {computedAverage.toFixed(1)} / 5
-                </span>
-              )}
+              <h2 className="section-title">Değerlendirmeler ve Yorumlar ({reviewCount})</h2>
+              {reviewCount > 0 && <span className="status-badge">Ortalama: ★ {Number(averageRating).toFixed(1)} / 5</span>}
             </div>
-
             {reviewNotice && <div className="notice-banner">{reviewNotice}</div>}
             {reviewError && <p className="error-text">{reviewError}</p>}
 
@@ -642,11 +683,7 @@ export default function ProductDetailPage({
               <form onSubmit={handleReviewSubmit} className="form-stack">
                 <div className="form-field">
                   <label htmlFor="review-rating">Puan (1 - 5)</label>
-                  <select
-                    id="review-rating"
-                    value={rating}
-                    onChange={(e) => setRating(e.target.value)}
-                  >
+                  <select id="review-rating" value={rating} onChange={(e) => setRating(e.target.value)}>
                     <option value="5">5 - Çok İyi</option>
                     <option value="4">4 - İyi</option>
                     <option value="3">3 - Orta</option>
@@ -654,34 +691,16 @@ export default function ProductDetailPage({
                     <option value="1">1 - Kötü</option>
                   </select>
                 </div>
-
                 <div className="form-field">
                   <label htmlFor="review-comment">Yorumunuz</label>
-                  <textarea
-                    id="review-comment"
-                    placeholder="Ürün hakkındaki düşüncelerini paylaş..."
-                    value={comment}
-                    onChange={(e) => setComment(e.target.value)}
-                    required
-                  />
+                  <textarea id="review-comment" placeholder="Ürün hakkındaki düşüncelerini paylaş..." value={comment} onChange={(e) => setComment(e.target.value)} required />
                 </div>
-
                 <div className="form-row-inline">
-                  <button type="submit" disabled={reviewSubmitting}>
-                    {reviewSubmitting
-                      ? 'Gönderiliyor...'
-                      : hasUserReview
-                        ? 'Yorumu Güncelle'
-                        : 'Yorumu Kaydet'}
+                  <button type="submit" disabled={reviewBusy}>
+                    {reviewBusy ? 'Gönderiliyor...' : userReview ? 'Yorumu Güncelle' : 'Yorumu Kaydet'}
                   </button>
-
-                  {hasUserReview && (
-                    <button
-                      type="button"
-                      className="btn-danger"
-                      disabled={reviewSubmitting}
-                      onClick={handleDeleteMyReview}
-                    >
+                  {userReview && (
+                    <button type="button" className="btn-danger" disabled={reviewBusy} onClick={handleDeleteReview}>
                       Yorumumu Sil
                     </button>
                   )}
@@ -689,11 +708,7 @@ export default function ProductDetailPage({
               </form>
             ) : (
               <p className="item-meta">
-                Yorum yazmak için{' '}
-                <Link to="/login" className="btn-link-inline">
-                  giriş yapmalısın
-                </Link>
-                .
+                Yorum bırakmak için <Link to="/login" className="btn-link-inline">giriş yapabilirsin</Link>.
               </p>
             )}
 
@@ -702,28 +717,139 @@ export default function ProductDetailPage({
                 <p className="empty-state">Bu ürün için henüz yorum yapılmamış.</p>
               ) : (
                 <div className="stack-list">
-                  {reviews.map((rev, idx) => {
-                    const author =
-                      rev.user?.name ?? rev.author_name ?? 'Kullanıcı';
-                    const score = rev.rating ?? rev.puan ?? '-';
-                    const text = rev.comment ?? rev.yorum ?? '';
-
-                    return (
-                      <div key={rev.id ?? idx} className="list-item-card">
-                        <div className="list-item-info">
-                          <div className="form-row-inline">
-                            <strong>{author}</strong>
-                            <span className="status-badge">★ {score} / 5</span>
-                          </div>
-                          {text && <p className="empty-state">{text}</p>}
+                  {reviews.map((rev, idx) => (
+                    <div key={rev.id ?? idx} className="list-item-card">
+                      <div className="list-item-info">
+                        <div className="form-row-inline">
+                          <strong>{rev.user?.name ?? rev.author_name ?? 'Kullanıcı'}</strong>
+                          <span className="status-badge">★ {rev.rating ?? rev.puan ?? '-'} / 5</span>
                         </div>
+                        {(rev.comment ?? rev.yorum) && <p className="empty-state">{rev.comment ?? rev.yorum}</p>}
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
           </section>
+
+          {otherProducts.length > 0 && (
+            <section className="card-panel related-slider-section" aria-label="Diğer ürünlere göz at">
+              <div className="section-header-row">
+                <h2 className="section-title related-slider-title">Diğer Ürünlere Göz At</h2>
+                {maxRelatedOffset > 0 && (
+                  <div className="related-slider-controls">
+                    <button
+                      type="button"
+                      className="btn-secondary related-arrow-btn"
+                      aria-label="Önceki ürünler"
+                      disabled={relatedOffset <= 0}
+                      onClick={() => setRelatedOffset((prev) => Math.max(0, prev - 1))}
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary related-arrow-btn"
+                      aria-label="Sonraki ürünler"
+                      disabled={relatedOffset >= maxRelatedOffset}
+                      onClick={() => setRelatedOffset((prev) => Math.min(maxRelatedOffset, prev + 1))}
+                    >
+                      ›
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="related-slider-viewport">
+                <div
+                  ref={relatedTrackRef}
+                  className="related-slider-track"
+                  style={{
+                    transform: `translate3d(-${relatedOffset * stepPx}px, 0, 0)`,
+                  }}
+                >
+                  {otherProducts.map((item) => {
+                    const itemId = item.id;
+                    const itemName = item.name ?? item.isim ?? 'Ürün';
+                    const itemPrice = toNumber(item.price ?? item.fiyat);
+                    const itemDiscount = toNumber(item.discount_price ?? item.indirimli_fiyat);
+                    const hasItemDiscount = itemDiscount > 0 && itemDiscount < itemPrice;
+                    const itemImage = resolveImageUrl(extractImages(item)[0] ?? null);
+                    const itemStock =
+                      typeof item.in_stock === 'boolean'
+                        ? item.in_stock
+                        : toNumber(item.stock ?? item.stok, 1) > 0;
+                    const itemFav = favorites.some(
+                      (fav) => String(fav.product_id ?? fav.product?.id ?? fav.id) === String(itemId)
+                    );
+
+                    return (
+                      <article
+                        key={itemId}
+                        className="related-mini-card"
+                        role="link"
+                        tabIndex={0}
+                        onClick={() => navigate(`/products/${itemId}`)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            navigate(`/products/${itemId}`);
+                          }
+                        }}
+                      >
+                        <div className="related-mini-media">
+                          {itemImage ? (
+                            <img src={itemImage} alt={itemName} className="related-mini-img" loading="lazy" />
+                          ) : (
+                            <div className="related-mini-img" />
+                          )}
+                          {onToggleFavorite && (
+                            <button
+                              type="button"
+                              className={`product-fav-btn related-mini-fav ${itemFav ? 'is-favorite' : ''}`}
+                              aria-label={itemFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+                              aria-pressed={itemFav}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleFavorite(itemId);
+                              }}
+                            >
+                              <HeartSvg filled={itemFav} />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="related-mini-body">
+                          <strong className="related-mini-title">{itemName}</strong>
+                          <div className="product-price-row">
+                            <span className="related-mini-price">
+                              {formatTL(hasItemDiscount ? itemDiscount : itemPrice)}
+                            </span>
+                            {hasItemDiscount && (
+                              <span className="product-old-price">{formatTL(itemPrice)}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="related-mini-cart-btn"
+                          disabled={!itemStock}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onAddToCart?.(item, 1);
+                          }}
+                        >
+                          {itemStock ? 'Sepete Ekle' : 'Tükendi'}
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>

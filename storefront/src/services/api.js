@@ -30,7 +30,7 @@ export function clearAuthToken() {
   localStorage.removeItem(AUTH_TOKEN_KEY);
 }
 
-function buildHeaders(extraHeaders = {}) {
+function buildHeaders(extraHeaders = {}, includeCartToken = true) {
   const headers = {
     Accept: 'application/json',
     ...extraHeaders,
@@ -41,9 +41,11 @@ function buildHeaders(extraHeaders = {}) {
     headers.Authorization = `Bearer ${authToken}`;
   }
 
-  const cartToken = getSavedCartToken();
-  if (cartToken) {
-    headers['X-Cart-Token'] = cartToken;
+  if (includeCartToken) {
+    const cartToken = getSavedCartToken();
+    if (cartToken) {
+      headers['X-Cart-Token'] = cartToken;
+    }
   }
 
   return headers;
@@ -60,6 +62,24 @@ function extractList(resultData) {
     return resultData;
   }
   return [];
+}
+
+function resolveCartTarget(itemOrProductId) {
+  if (itemOrProductId && typeof itemOrProductId === 'object') {
+    const productId =
+      itemOrProductId.productId ??
+      itemOrProductId.product_id ??
+      itemOrProductId.product?.id ??
+      itemOrProductId.variant?.product_id ??
+      null;
+    const variantId =
+      itemOrProductId.variantId ??
+      itemOrProductId.product_variant_id ??
+      itemOrProductId.variant?.id ??
+      null;
+    return { productId, variantId };
+  }
+  return { productId: itemOrProductId ?? null, variantId: null };
 }
 
 async function parseApiResponse(response, fallbackMessage) {
@@ -120,7 +140,7 @@ export async function getProducts({
     : `${API_BASE_URL}/products`;
 
   const response = await fetch(url, {
-    headers: { Accept: 'application/json' },
+    headers: buildHeaders({}, false),
   });
 
   const result = await parseApiResponse(response, 'Ürünler yüklenemedi.');
@@ -132,7 +152,7 @@ export async function getProducts({
 
 export async function getProductById(productId) {
   const response = await fetch(`${API_BASE_URL}/products/${productId}`, {
-    headers: { Accept: 'application/json' },
+    headers: buildHeaders({}, false),
   });
 
   const result = await parseApiResponse(response, 'Ürün detayı yüklenemedi.');
@@ -146,6 +166,22 @@ export async function getCategories() {
 
   const result = await parseApiResponse(response, 'Kategoriler yüklenemedi.');
   return extractList(result.data);
+}
+
+export async function getStorefrontSections() {
+  try {
+    const response = await fetch(`${API_BASE_URL}/storefront-sections`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result?.status === false) return [];
+    if (Array.isArray(result?.data)) return result.data;
+    if (Array.isArray(result?.data?.items)) return result.data.items;
+    return [];
+  } catch {
+    return [];
+  }
 }
 
 export async function getCart() {
@@ -188,10 +224,20 @@ export async function addToCart(productId, quantity = 1, variantId = null) {
 }
 
 export async function updateCartItem(itemOrProductId, quantity) {
-  const response = await fetch(`${API_BASE_URL}/cart/${itemOrProductId}`, {
+  const { productId, variantId } = resolveCartTarget(itemOrProductId);
+  if (productId === null || productId === undefined || productId === '') {
+    throw new Error('Güncellenecek ürün kimliği bulunamadı.');
+  }
+
+  const body = { quantity };
+  if (variantId !== null && variantId !== undefined && variantId !== '') {
+    body.product_variant_id = variantId;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/cart/${productId}`, {
     method: 'PATCH',
     headers: buildHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ quantity }),
+    body: JSON.stringify(body),
   });
 
   const result = await parseApiResponse(response, 'Sepet güncellenemedi.');
@@ -204,7 +250,21 @@ export async function updateCartItem(itemOrProductId, quantity) {
 }
 
 export async function removeCartItem(itemOrProductId) {
-  const response = await fetch(`${API_BASE_URL}/cart/${itemOrProductId}`, {
+  const { productId, variantId } = resolveCartTarget(itemOrProductId);
+  if (productId === null || productId === undefined || productId === '') {
+    throw new Error('Silinecek ürün kimliği bulunamadı.');
+  }
+
+  const params = new URLSearchParams();
+  if (variantId !== null && variantId !== undefined && variantId !== '') {
+    params.set('variant_id', String(variantId));
+  }
+  const query = params.toString();
+  const url = query
+    ? `${API_BASE_URL}/cart/${productId}?${query}`
+    : `${API_BASE_URL}/cart/${productId}`;
+
+  const response = await fetch(url, {
     method: 'DELETE',
     headers: buildHeaders(),
   });
@@ -327,7 +387,7 @@ export async function logoutUser() {
         },
       });
     } catch {
-      // Çıkış sırasında ağ hatası oluşsa bile yerel token temizlenir
+      return;
     }
   }
   clearAuthToken();
@@ -569,7 +629,8 @@ export async function deleteProductReview(productId) {
 
 export async function getBanners() {
   const response = await fetch(`${API_BASE_URL}/banners`, {
-    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+    headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
   });
 
   const result = await parseApiResponse(response, 'Bannerlar yüklenemedi.');

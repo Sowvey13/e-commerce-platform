@@ -12,7 +12,7 @@ class BlogPostService
 {
     public function listPublished(int $perPage = 10): LengthAwarePaginator
     {
-        return Post::with('author:id,name')
+        return Post::with(['author:id,name', 'product:id,name,slug'])
             ->where('status', 'published')
             ->where(function ($query) {
                 $query->whereNull('published_at')
@@ -25,14 +25,14 @@ class BlogPostService
 
     public function listAllForAdmin(int $perPage = 15): LengthAwarePaginator
     {
-        return Post::with('author:id,name')
+        return Post::with(['author:id,name', 'product:id,name,slug'])
             ->latest()
             ->paginate($perPage);
     }
 
     public function findPublishedBySlug(string $slug): Post
     {
-        $post = Post::with('author:id,name')
+        $post = Post::with(['author:id,name', 'product:id,name,slug'])
             ->where('slug', $slug)
             ->where('status', 'published')
             ->where(function ($query) {
@@ -55,6 +55,7 @@ class BlogPostService
 
         return Post::create([
             'author_id'    => $authorId,
+            'product_id'   => $data['product_id'] ?? null,
             'title'        => $data['title'],
             'slug'         => $slug,
             'excerpt'      => $data['excerpt'] ?? null,
@@ -64,7 +65,7 @@ class BlogPostService
             'published_at' => $status === 'published'
                 ? ($data['published_at'] ?? Carbon::now())
                 : ($data['published_at'] ?? null),
-        ])->load('author:id,name');
+        ])->load(['author:id,name', 'product:id,name,slug']);
     }
 
     public function update(int|string $id, array $data): Post
@@ -81,6 +82,10 @@ class BlogPostService
             $data['slug'] = $this->generateUniqueSlug($data['title'], $post->id);
         }
 
+        if (array_key_exists('product_id', $data) && $data['product_id'] === '') {
+            $data['product_id'] = null;
+        }
+
         $nextStatus = $data['status'] ?? $post->status;
         if ($nextStatus === 'published' && !$post->published_at && empty($data['published_at'])) {
             $data['published_at'] = Carbon::now();
@@ -88,7 +93,7 @@ class BlogPostService
 
         $post->update($data);
 
-        return $post->fresh()->load('author:id,name');
+        return $post->fresh()->load(['author:id,name', 'product:id,name,slug']);
     }
 
     public function delete(int|string $id): void

@@ -9,35 +9,43 @@ class StaticPageSeeder extends Seeder
 {
     public function run(): void
     {
-        $pages = [
+        $pagesData = [
             [
                 'slug'      => 'kvkk',
                 'title'     => 'Kişisel Verilerin Korunması Kanunu (KVKK) Aydınlatma Metni',
-                'content'   => '6698 sayılı Kişisel Verilerin Korunması Kanunu kapsamında; üyelik, sipariş, teslimat ve müşteri destek süreçlerinizde paylaştığınız kişisel verileriniz hukuka ve dürüstlük kurallarına uygun olarak işlenmekte, saklanmakta ve ilgili mevzuat çerçevesinde korunmaktadır.',
+                'content'   => '6698 sayılı KVKK kapsamında kişisel verileriniz işlenmekte ve korunmaktadır.',
                 'is_active' => true,
             ],
             [
                 'slug'      => 'gizlilik-politikasi',
                 'title'     => 'Gizlilik Politikası',
-                'content'   => 'Platformumuz üzerinden gerçekleştirdiğiniz ziyaret ve alışveriş işlemlerinde gizliliğiniz esastır. Hesap, sepet ve sipariş bilgileriniz yetkisiz erişimlere karşı korunur; üçüncü taraflarla yalnızca yasal yükümlülükler veya hizmet sağlayıcı gereklilikleri doğrultusunda paylaşılır.',
+                'content'   => 'Hesap, sepet ve sipariş bilgileriniz yetkisiz erişimlere karşı korunur.',
                 'is_active' => true,
             ],
             [
                 'slug'      => 'mesafeli-satis-sozlesmesi',
                 'title'     => 'Mesafeli Satış Sözleşmesi',
-                'content'   => 'İşbu Mesafeli Satış Sözleşmesi, alıcının elektronik ortamda sipariş verdiği ürünün nitelikleri, satış fiyatı, ödeme ve teslimat koşulları ile cayma hakkına ilişkin tarafların hak ve yükümlülüklerini düzenler.',
+                'content'   => 'Elektronik ortamda verilen siparişlerin teslimat ve cayma koşullarını düzenler.',
+                'is_active' => true,
+            ],
+            [
+                'slug'      => 'iade-ve-degisim',
+                'title'     => 'İade ve Değişim Koşulları',
+                'content'   => 'Kullanılmamış ve etiketli ürünlerde 14 gün içinde iade/değişim imkânı sunulur.',
+                'is_active' => true,
+            ],
+            [
+                'slug'      => 'kargo-bilgileri',
+                'title'     => 'Kargo ve Teslimat Bilgileri',
+                'content'   => 'Siparişler onay sonrası anlaşmalı kargo firmalarıyla 1-3 iş gününde çıkış yapar.',
                 'is_active' => true,
             ],
         ];
 
-        foreach ($pages as $page) {
+        foreach ($pagesData as $page) {
             Page::updateOrCreate(
                 ['slug' => $page['slug']],
-                [
-                    'title'     => $page['title'],
-                    'content'   => $page['content'],
-                    'is_active' => $page['is_active'],
-                ]
+                $page
             );
         }
     }

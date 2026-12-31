@@ -62,7 +62,7 @@ export default function Footer({ user }) {
           <div className="footer-col">
             <h4>Mağaza</h4>
             <div className="footer-links">
-              <Link to="/" className="footer-link">Ürünler</Link>
+              <Link to="/products" className="footer-link">Ürünler</Link>
               <Link to="/blog" className="footer-link">Blog</Link>
               <Link to="/cart" className="footer-link">Sepetim</Link>
             </div>

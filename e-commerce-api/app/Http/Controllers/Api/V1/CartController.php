@@ -53,14 +53,22 @@ class CartController extends Controller
     public function update(Request $request, int|string $productId): JsonResponse
     {
         $validated = $request->validate([
-            'quantity' => 'required|integer|min:1',
+            'quantity'           => 'required|integer|min:1',
+            'variant_id'         => 'nullable|integer',
+            'product_variant_id' => 'nullable|integer',
         ]);
+
+        $variantId = $validated['variant_id']
+            ?? $validated['product_variant_id']
+            ?? $request->query('variant_id')
+            ?? $request->query('product_variant_id');
 
         try {
             $payload = $this->cartService->updateItemQuantity(
                 $request,
                 $productId,
-                (int) $validated['quantity']
+                (int) $validated['quantity'],
+                $variantId !== null && $variantId !== '' ? (int) $variantId : null
             );
 
             return $this->success($payload, 'Sepet başarıyla güncellendi.');
@@ -75,8 +83,17 @@ class CartController extends Controller
 
     public function destroy(Request $request, int|string $productId): JsonResponse
     {
+        $variantId = $request->query('variant_id')
+            ?? $request->query('product_variant_id')
+            ?? $request->input('variant_id')
+            ?? $request->input('product_variant_id');
+
         try {
-            $payload = $this->cartService->removeItem($request, $productId);
+            $payload = $this->cartService->removeItem(
+                $request,
+                $productId,
+                $variantId !== null && $variantId !== '' ? (int) $variantId : null
+            );
 
             return $this->success($payload, 'Ürün sepetten başarıyla silindi.');
         } catch (\DomainException $e) {

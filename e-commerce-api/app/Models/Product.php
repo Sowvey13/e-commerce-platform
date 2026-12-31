@@ -12,7 +12,9 @@ class Product extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'images' => 'array',
+        'images'         => 'array',
+        'is_featured'    => 'boolean',
+        'featured_order' => 'integer',
     ];
 
     public function category()

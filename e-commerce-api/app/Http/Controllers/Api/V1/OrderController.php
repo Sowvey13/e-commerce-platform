@@ -8,6 +8,7 @@ use App\Http\Requests\UpdateOrderStatusRequest;
 use App\Http\Resources\OrderResource;
 use App\Services\OrderService;
 use App\Traits\ApiResponse;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -90,9 +91,12 @@ class OrderController extends Controller
         ]);
 
         $simulate = $validated['simulate'] ?? 'success';
+        $paymentMethod = $validated['payment_method'] ?? 'mock';
 
         return $this->handleAction(
-            fn () => new OrderResource($this->orderService->payForUser((int) Auth::id(), $id, $simulate)),
+            fn () => new OrderResource(
+                $this->orderService->payForUser((int) Auth::id(), $id, $simulate, $paymentMethod)
+            ),
             'Ödeme başarıyla tamamlandı.',
             200,
             'Ödeme işlemi sırasında bir hata oluştu.'
@@ -105,10 +109,12 @@ class OrderController extends Controller
             $data = $callback();
 
             return $this->success($data, $successMessage, $statusCode);
+        } catch (ModelNotFoundException $e) {
+            return $this->error($e->getMessage() ?: 'Kayıt bulunamadı.', 404);
         } catch (\InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 404);
+            return $this->error($e->getMessage(), 409);
         } catch (\RuntimeException $e) {
             return $this->error($e->getMessage(), 400);
         } catch (\Throwable) {

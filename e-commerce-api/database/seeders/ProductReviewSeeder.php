@@ -6,120 +6,69 @@ use App\Models\Product;
 use App\Models\ProductReview;
 use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Hash;
 
 class ProductReviewSeeder extends Seeder
 {
     public function run(): void
     {
-        $reviewers = [
-            $this->ensureVerifiedCustomer('Müşteri Kullanıcı', 'customer@example.com'),
-            $this->ensureVerifiedCustomer('Selin Yılmaz', 'selin.yilmaz@example.com'),
-            $this->ensureVerifiedCustomer('Kerem Demir', 'kerem.demir@example.com'),
-            $this->ensureVerifiedCustomer('Ece Kaya', 'ece.kaya@example.com'),
-        ];
-
-        $reviewsByPrefix = [
-            'akilli-telefon' => [
-                [
-                    'rating'  => 5,
-                    'comment' => 'Akıcılığı ve ekran kalitesi günlük kullanımda fazlasıyla yeterli, fiyatına göre gayet dengeli.',
-                ],
-                [
-                    'rating'  => 4,
-                    'comment' => '128 GB depolama şimdilik rahat yetiyor, batarya performansı beklentimi karşıladı.',
-                ],
-                [
-                    'rating'  => 5,
-                    'comment' => 'Kargo hızlı geldi, kasa yapısı ele iyi oturuyor.',
-                ],
+        $reviewsData = [
+            [
+                'slug'    => 'akilli-telefon',
+                'email'   => 'ece.kaya@example.com',
+                'rating'  => 5,
+                'comment' => 'Ekran akıcılığı ve batarya performansı beklentimi karşıladı.',
             ],
-            'kablosuz-kulaklik' => [
-                [
-                    'rating'  => 5,
-                    'comment' => 'Bağlantı kopması yaşamadım, uzun kullanımda kulağı yormayan rahat bir yapısı var.',
-                ],
-                [
-                    'rating'  => 4,
-                    'comment' => 'Ses netliği güzel, günlük yürüyüş ve çalışırken pratik oluyor.',
-                ],
-                [
-                    'rating'  => 4,
-                    'comment' => 'Şarj kutusu kompakt, fiyat performans açısından başarılı.',
-                ],
+            [
+                'slug'    => 'kablosuz-kulaklik',
+                'email'   => 'kerem.demir@example.com',
+                'rating'  => 4,
+                'comment' => 'Kutu boyutu kompakt, günlük kullanımda rahat.',
             ],
-            'como-formasi' => [
-                [
-                    'rating'  => 5,
-                    'comment' => 'Sırf Nico Paz\'ın hatrına aldım ama kumaşı ve arma detayı da beklediğimden çok daha kaliteli çıktı.',
-                ],
-                [
-                    'rating'  => 5,
-                    'comment' => 'Kumaş dokusu ve arma detayı çok temiz duruyor, kalıbı tam istediğim gibi.',
-                ],
-                [
-                    'rating'  => 4,
-                    'comment' => 'Dikişleri düzgün, beden seçimi doğru yapıldığında gayet oturuyor.',
-                ],
+            [
+                'slug'    => 'como-formasi',
+                'email'   => 'selin.yilmaz@example.com',
+                'rating'  => 5,
+                'comment' => 'Kumaş dokusu ve arma detayı çok başarılı.',
+            ],
+            [
+                'slug'    => 'manyetik-powerbank-10000',
+                'email'   => 'kerem.demir@example.com',
+                'rating'  => 4,
+                'comment' => 'İnce yapısı sayesinde çantada yer kaplamıyor.',
+            ],
+            [
+                'slug'    => 'antrenman-esofman-ustu',
+                'email'   => 'mert.arslan@example.com',
+                'rating'  => 5,
+                'comment' => 'Kalıbı tam oturdu, antrenmanda sıkmıyor.',
             ],
         ];
 
-        $products = Product::all();
+        $products = Product::whereIn('slug', array_column($reviewsData, 'slug'))
+            ->get()
+            ->keyBy('slug');
 
-        foreach ($products as $product) {
-            $productReviews = null;
+        $users = User::whereIn('email', array_column($reviewsData, 'email'))
+            ->get()
+            ->keyBy('email');
 
-            foreach ($reviewsByPrefix as $prefix => $items) {
-                if (str_starts_with((string) $product->slug, $prefix)) {
-                    $productReviews = $items;
-                    break;
-                }
+        foreach ($reviewsData as $rv) {
+            $product = $products->get($rv['slug']);
+            $user = $users->get($rv['email']);
+            if (!$product || !$user) {
+                continue;
             }
 
-            $productReviews ??= [
+            ProductReview::updateOrCreate(
                 [
-                    'rating'  => 5,
-                    'comment' => 'Ürün açıklamasıyla uyumlu, sorunsuz elime ulaştı.',
+                    'product_id' => $product->id,
+                    'user_id'    => $user->id,
                 ],
                 [
-                    'rating'  => 4,
-                    'comment' => 'Malzeme kalitesi ve genel performansı gayet iyi.',
-                ],
-            ];
-
-            foreach ($productReviews as $index => $reviewData) {
-                $reviewer = $reviewers[$index % count($reviewers)];
-
-                ProductReview::updateOrCreate(
-                    [
-                        'product_id' => $product->id,
-                        'user_id'    => $reviewer->id,
-                    ],
-                    [
-                        'rating'  => $reviewData['rating'],
-                        'comment' => $reviewData['comment'],
-                    ]
-                );
-            }
+                    'rating'  => $rv['rating'],
+                    'comment' => $rv['comment'],
+                ]
+            );
         }
-    }
-
-    private function ensureVerifiedCustomer(string $name, string $email): User
-    {
-        $user = User::where('email', $email)->first();
-
-        if (!$user) {
-            $user = new User();
-            $user->email = $email;
-            $user->password = Hash::make('123456');
-        }
-
-        $user->name = $name;
-        $user->role = $user->role ?: 'customer';
-        $user->email_verified_at = $user->email_verified_at ?? Carbon::now();
-        $user->save();
-
-        return $user;
     }
 }

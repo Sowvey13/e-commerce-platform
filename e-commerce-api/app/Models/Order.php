@@ -8,6 +8,13 @@ class Order extends Model
 {
     protected $guarded = [];
 
+    protected function casts(): array
+    {
+        return [
+            'paid_at' => 'datetime',
+        ];
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);
@@ -15,7 +22,7 @@ class Order extends Model
 
     public function address()
     {
-        return $this->belongsTo(Address::class); 
+        return $this->belongsTo(Address::class);
     }
 
     public function items()

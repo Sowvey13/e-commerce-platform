@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreProductRequest extends FormRequest
 {
@@ -20,7 +21,11 @@ class StoreProductRequest extends FormRequest
             'price'          => 'required|numeric|min:0',
             'discount_price' => 'nullable|numeric|min:0|lte:price',
             'stock'          => 'required|integer|min:0',
-            'is_active'      => 'boolean',
+            'status'         => ['nullable', 'string', Rule::in(['draft', 'active', 'inactive'])],
+            'is_active'      => 'nullable|boolean',
+            'is_featured'    => 'nullable|boolean',
+            'featured_order' => 'nullable|integer|min:0',
+            'image'          => 'nullable|image|mimes:jpg,jpeg,png,webp|max:4096',
             'variants'       => 'nullable|array|min:1',
             'variants.*.name'       => 'required_with:variants|string|max:255',
             'variants.*.sku'        => 'nullable|string|max:100',

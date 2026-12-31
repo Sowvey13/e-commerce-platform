@@ -12,6 +12,7 @@ use App\Services\Shipping\FreeAboveThresholdShippingStrategy;
 use App\Services\Shipping\ShippingCalculator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 class OrderService
@@ -140,6 +141,7 @@ class OrderService
                 'shipping_fee'    => $shippingFee,
                 'total_amount'    => $totalAmount,
                 'status'          => 'pending',
+                'payment_status'  => 'unpaid',
             ]);
 
             $order->items()->createMany($orderItemsPayload);
@@ -154,8 +156,11 @@ class OrderService
             if ($loadedOrder->user?->email) {
                 try {
                     Mail::to($loadedOrder->user->email)->queue(new OrderCreatedMail($loadedOrder));
-                } catch (\Throwable) {
-                    // Mail sürücüsü veya kuyruk ortamı hazır değilse sipariş akışını kesmez
+                } catch (\Throwable $e) {
+                    Log::warning('Sipariş onay maili kuyruğa eklenemedi.', [
+                        'order_id' => $loadedOrder->id,
+                        'error'    => $e->getMessage(),
+                    ]);
                 }
             }
 
@@ -182,15 +187,22 @@ class OrderService
                 );
             }
 
-            if ($newStatus === 'cancelled') {
+            $updates = ['status' => $newStatus];
+
+            if ($newStatus === 'paid') {
+                $updates['payment_status'] = 'paid';
+                $updates['paid_at'] = $order->paid_at ?? now();
+            } elseif ($newStatus === 'cancelled') {
                 $this->restoreStock($order);
                 $this->couponService->decrementUsageByCode($order->coupon_code);
                 $this->productService->clearProductListCache();
+
+                if ($order->payment_status === 'paid' || $order->status === 'paid') {
+                    $updates['payment_status'] = 'refunded';
+                }
             }
 
-            $order->update([
-                'status' => $newStatus,
-            ]);
+            $order->update($updates);
 
             return $order->load('items.product', 'address');
         });
@@ -221,7 +233,8 @@ class OrderService
             $this->couponService->decrementUsageByCode($order->coupon_code);
 
             $order->update([
-                'status' => 'cancelled',
+                'status'         => 'cancelled',
+                'payment_status' => $order->payment_status === 'paid' ? 'refunded' : 'unpaid',
             ]);
 
             $this->productService->clearProductListCache();
@@ -230,9 +243,13 @@ class OrderService
         });
     }
 
-    public function payForUser(int $userId, int|string $orderId, string $simulate = 'success'): Order
-    {
-        return DB::transaction(function () use ($userId, $orderId, $simulate) {
+    public function payForUser(
+        int $userId,
+        int|string $orderId,
+        string $simulate = 'success',
+        string $paymentMethod = 'mock'
+    ): Order {
+        return DB::transaction(function () use ($userId, $orderId, $simulate, $paymentMethod) {
             $order = Order::with('items.product', 'address')
                 ->where('user_id', $userId)
                 ->where('id', $orderId)
@@ -243,7 +260,7 @@ class OrderService
                 throw new \DomainException('Sipariş bulunamadı.');
             }
 
-            if ($order->status === 'paid') {
+            if ($order->status === 'paid' || $order->payment_status === 'paid') {
                 throw new \RuntimeException('Bu siparişin ödemesi zaten tamamlanmış.');
             }
 
@@ -262,7 +279,10 @@ class OrderService
             }
 
             $order->update([
-                'status' => 'paid',
+                'status'         => 'paid',
+                'payment_status' => 'paid',
+                'payment_method' => $paymentMethod,
+                'paid_at'        => now(),
             ]);
 
             return $order->fresh()->load('items.product', 'address');
@@ -284,12 +304,7 @@ class OrderService
             return [$product, $variant];
         }
 
-        $variant = ProductVariant::where('product_id', $product->id)
-            ->orderByDesc('is_default')
-            ->lockForUpdate()
-            ->first();
-
-        return [$product, $variant];
+        return [$product, null];
     }
 
     private function resolveUnitPrice(Product $product, ?ProductVariant $variant): float

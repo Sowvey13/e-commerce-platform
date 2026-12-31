@@ -4,6 +4,30 @@ import { previewCoupon } from '../services/api';
 
 const FREE_SHIPPING_THRESHOLD = 1000;
 const STANDARD_SHIPPING_FEE = 49.9;
+const COUPON_STORAGE_KEY = 'mvp_applied_coupon';
+
+function loadSavedCoupon() {
+  try {
+    const raw = localStorage.getItem(COUPON_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.code === 'string' && parsed.code.trim()) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function formatTL(value) {
+  const num = Number(value);
+  const safe = Number.isNaN(num) ? 0 : num;
+  return `${safe.toLocaleString('tr-TR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} TL`;
+}
 
 function extractItemName(item) {
   return (
@@ -62,16 +86,6 @@ function extractQuantity(item) {
   return Number.isNaN(num) || num < 1 ? 1 : num;
 }
 
-function extractCartItemKey(item) {
-  return (
-    item.product_variant_id ??
-    item.variant?.id ??
-    item.product_id ??
-    item.product?.id ??
-    item.id
-  );
-}
-
 function formatAddressOption(address) {
   const title = address.title || address.label || `Adres #${address.id}`;
   const parts = [
@@ -107,10 +121,22 @@ export default function CartPage({
 }) {
   const navigate = useNavigate();
   const [selectedAddressId, setSelectedAddressId] = useState('');
-  const [couponInput, setCouponInput] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [appliedCoupon, setAppliedCoupon] = useState(() => loadSavedCoupon());
+  const [couponInput, setCouponInput] = useState(() => loadSavedCoupon()?.code ?? '');
   const [couponLoading, setCouponLoading] = useState(false);
   const [couponError, setCouponError] = useState('');
+
+  useEffect(() => {
+    try {
+      if (appliedCoupon) {
+        localStorage.setItem(COUPON_STORAGE_KEY, JSON.stringify(appliedCoupon));
+      } else {
+        localStorage.removeItem(COUPON_STORAGE_KEY);
+      }
+    } catch {
+      return;
+    }
+  }, [appliedCoupon]);
 
   useEffect(() => {
     if (!Array.isArray(addresses) || addresses.length === 0) {
@@ -131,6 +157,34 @@ export default function CartPage({
     return sum + extractUnitPrice(item) * extractQuantity(item);
   }, 0);
 
+  useEffect(() => {
+    if (!appliedCoupon || cartItems.length === 0 || subtotal <= 0) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const preview = await previewCoupon(appliedCoupon.code, subtotal);
+        if (cancelled) return;
+        setAppliedCoupon({
+          code: preview.code ?? appliedCoupon.code,
+          discount_amount: Number(preview.discount_amount ?? 0),
+          type: preview.type ?? appliedCoupon.type ?? null,
+          value: preview.value ?? appliedCoupon.value ?? null,
+        });
+        setCouponError('');
+      } catch {
+        if (cancelled) return;
+        setAppliedCoupon(null);
+        setCouponInput('');
+        setCouponError('Sepet değiştiği için kuponu yeniden uygulayın.');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [subtotal, cartItems.length, appliedCoupon?.code]);
+
   const discountAmount = appliedCoupon
     ? Math.min(subtotal, Number(appliedCoupon.discount_amount ?? 0))
     : 0;
@@ -145,14 +199,10 @@ export default function CartPage({
 
   const grandTotal = discountedSubtotal + shippingFee;
   const emailVerified = isUserEmailVerified(user);
+  const hasAddresses = Array.isArray(addresses) && addresses.length > 0;
 
-  useEffect(() => {
-    if (cartItems.length === 0 && appliedCoupon) {
-      setAppliedCoupon(null);
-      setCouponInput('');
-      setCouponError('');
-    }
-  }, [cartItems.length, appliedCoupon]);
+  const verifyUrl = '/verify-email?redirect=/cart';
+  const addressUrl = '/addresses?redirect=/cart';
 
   const handleApplyCoupon = async (e) => {
     e.preventDefault();
@@ -183,14 +233,25 @@ export default function CartPage({
     setCouponError('');
   };
 
+  const handleClearAll = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError('');
+    onClearCart?.();
+  };
+
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
     if (!user) {
-      navigate('/login');
+      navigate('/login?redirect=/cart', { state: { from: '/cart' } });
       return;
     }
     if (!emailVerified) {
-      navigate('/profile');
+      navigate(verifyUrl, { state: { from: '/cart' } });
+      return;
+    }
+    if (!hasAddresses) {
+      navigate(addressUrl, { state: { from: '/cart' } });
       return;
     }
     if (!selectedAddressId) return;
@@ -208,6 +269,7 @@ export default function CartPage({
     if (ok) {
       setAppliedCoupon(null);
       setCouponInput('');
+      setCouponError('');
       navigate('/orders');
     }
   };
@@ -223,7 +285,7 @@ export default function CartPage({
         </div>
 
         <div className="page-header-actions">
-          <Link to="/addresses" className="btn-secondary nav-link">
+          <Link to={addressUrl} className="btn-secondary nav-link">
             Adreslerim
           </Link>
           <Link to="/" className="btn-secondary nav-link">
@@ -242,7 +304,7 @@ export default function CartPage({
             <button
               type="button"
               className="btn-secondary"
-              onClick={() => onClearCart?.()}
+              onClick={handleClearAll}
             >
               Sepeti Temizle
             </button>
@@ -255,17 +317,16 @@ export default function CartPage({
           <>
             <div className="stack-list">
               {cartItems.map((item, idx) => {
-                const itemKey = extractCartItemKey(item);
                 const name = extractItemName(item);
                 const variantName = extractVariantName(item);
                 const imageUrl = extractItemImage(item);
                 const unitPrice = extractUnitPrice(item);
                 const quantity = extractQuantity(item);
-                const lineTotal = (unitPrice * quantity).toFixed(2);
+                const lineTotal = unitPrice * quantity;
 
                 return (
                   <div
-                    key={item.id ?? item.cart_item_id ?? `${itemKey}-${idx}`}
+                    key={item.id ?? item.cart_item_id ?? `${item.product_id ?? 'row'}-${idx}`}
                     className="list-item-card"
                   >
                     <div className="list-item-info">
@@ -284,10 +345,10 @@ export default function CartPage({
                             {variantName ? ` (${variantName})` : ''}
                           </strong>
                           <span className="item-meta">
-                            {unitPrice.toFixed(2)} TL / adet
+                            {formatTL(unitPrice)} / adet
                           </span>
                           <span className="item-meta">
-                            Satır Toplamı: <strong>{lineTotal} TL</strong>
+                            Satır Toplamı: <strong>{formatTL(lineTotal)}</strong>
                           </span>
                         </div>
                       </div>
@@ -297,7 +358,7 @@ export default function CartPage({
                       <button
                         type="button"
                         className="btn-secondary"
-                        onClick={() => onQuantityChange?.(itemKey, quantity - 1)}
+                        onClick={() => onQuantityChange?.(item, quantity - 1)}
                       >
                         -
                       </button>
@@ -307,7 +368,7 @@ export default function CartPage({
                       <button
                         type="button"
                         className="btn-secondary"
-                        onClick={() => onQuantityChange?.(itemKey, quantity + 1)}
+                        onClick={() => onQuantityChange?.(item, quantity + 1)}
                       >
                         +
                       </button>
@@ -315,7 +376,7 @@ export default function CartPage({
                       <button
                         type="button"
                         className="btn-danger"
-                        onClick={() => onRemoveItem?.(itemKey)}
+                        onClick={() => onRemoveItem?.(item)}
                       >
                         Sil
                       </button>
@@ -358,13 +419,13 @@ export default function CartPage({
 
               <div className="summary-row">
                 <span>Ara Toplam:</span>
-                <strong>{subtotal.toFixed(2)} TL</strong>
+                <strong>{formatTL(subtotal)}</strong>
               </div>
 
               {discountAmount > 0 && (
                 <div className="summary-row">
                   <span>Kupon İndirimi ({appliedCoupon.code}):</span>
-                  <strong>-{discountAmount.toFixed(2)} TL</strong>
+                  <strong>-{formatTL(discountAmount)}</strong>
                 </div>
               )}
 
@@ -374,14 +435,14 @@ export default function CartPage({
                 </span>
                 <strong>
                   {shippingFee === 0
-                    ? 'Ücretsiz (0.00 TL)'
-                    : `${shippingFee.toFixed(2)} TL`}
+                    ? 'Ücretsiz (0,00 TL)'
+                    : formatTL(shippingFee)}
                 </strong>
               </div>
 
               <div className="summary-row summary-total">
                 <span>Genel Toplam:</span>
-                <strong>{grandTotal.toFixed(2)} TL</strong>
+                <strong>{formatTL(grandTotal)}</strong>
               </div>
             </div>
           </>
@@ -400,27 +461,39 @@ export default function CartPage({
           {!user ? (
             <div className="form-row-inline">
               <span className="item-meta">
-                Sipariş oluşturmak için önce giriş yapmalısın.
+                Siparişini oluşturmak için hesabına giriş yapabilirsin.
               </span>
-              <Link to="/login" className="nav-link active">
+              <Link
+                to="/login?redirect=/cart"
+                state={{ from: '/cart' }}
+                className="nav-link active"
+              >
                 Giriş Yap
               </Link>
             </div>
           ) : !emailVerified ? (
             <div className="form-row-inline">
-              <span className="error-text">
-                Sipariş oluşturmak için önce e-posta adresini doğrulamalısın.
+              <span className="item-meta">
+                E-posta adresin henüz doğrulanmadı. Sipariş oluşturmak için e-postanı doğrula; sonrasında sepetine döneceksin.
               </span>
-              <Link to="/profile" className="nav-link active">
+              <Link
+                to={verifyUrl}
+                state={{ from: '/cart' }}
+                className="nav-link active"
+              >
                 E-postayı Doğrula
               </Link>
             </div>
-          ) : addresses.length === 0 ? (
+          ) : !hasAddresses ? (
             <div className="form-row-inline">
               <span className="item-meta">
-                Kayıtlı teslimat adresin bulunmuyor.
+                Kayıtlı teslimat adresin bulunmuyor. Adres ekledikten sonra sepetine döneceksin.
               </span>
-              <Link to="/addresses" className="nav-link active">
+              <Link
+                to={addressUrl}
+                state={{ from: '/cart' }}
+                className="nav-link active"
+              >
                 Adres Ekle
               </Link>
             </div>
@@ -448,7 +521,7 @@ export default function CartPage({
               >
                 {checkoutLoading
                   ? 'Sipariş Oluşturuluyor...'
-                  : `Siparişi Oluştur (${grandTotal.toFixed(2)} TL)`}
+                  : `Siparişi Oluştur (${formatTL(grandTotal)})`}
               </button>
             </form>
           )}

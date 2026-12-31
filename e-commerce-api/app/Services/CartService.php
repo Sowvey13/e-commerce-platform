@@ -110,7 +110,7 @@ class CartService
         DB::transaction(function () use ($cart, $productId, $quantity, $variantId) {
             [$product, $variant] = $this->resolveProductAndVariantForUpdate($productId, $variantId);
 
-            $cartItem = $this->findCartItemForUpdate($cart->id, $variant?->id ?? $product->id);
+            $cartItem = $this->findCartItemForUpdate($cart->id, $product->id, $variant?->id);
 
             $newQuantity = ($cartItem ? $cartItem->quantity : 0) + $quantity;
             $availableStock = $this->availableStock($product, $variant);
@@ -138,21 +138,26 @@ class CartService
             }
         });
 
+        $cart->unsetRelation('items');
         $cart->load(['items.product', 'items.variant']);
 
         return $this->formatPayload($cart, $token ?? $cart->guest_token);
     }
 
-    public function updateItemQuantity(Request $request, int|string $itemOrProductId, int $quantity): array
-    {
+    public function updateItemQuantity(
+        Request $request,
+        int|string $itemOrProductId,
+        int $quantity,
+        ?int $variantId = null
+    ): array {
         [$cart, $token] = $this->resolveCart($request, false);
 
         if (!$cart) {
             throw new \DomainException('Sepet bulunamadı.');
         }
 
-        DB::transaction(function () use ($cart, $itemOrProductId, $quantity) {
-            $cartItem = $this->findCartItemForUpdate($cart->id, $itemOrProductId);
+        DB::transaction(function () use ($cart, $itemOrProductId, $quantity, $variantId) {
+            $cartItem = $this->findCartItemForUpdate($cart->id, $itemOrProductId, $variantId);
 
             if (!$cartItem) {
                 throw new \DomainException('Sepette böyle bir ürün bulunamadı.');
@@ -175,21 +180,25 @@ class CartService
             $cartItem->update(['quantity' => $quantity]);
         });
 
+        $cart->unsetRelation('items');
         $cart->load(['items.product', 'items.variant']);
 
         return $this->formatPayload($cart, $token ?? $cart->guest_token);
     }
 
-    public function removeItem(Request $request, int|string $itemOrProductId): array
-    {
+    public function removeItem(
+        Request $request,
+        int|string $itemOrProductId,
+        ?int $variantId = null
+    ): array {
         [$cart, $token] = $this->resolveCart($request, false);
 
         if (!$cart) {
             throw new \DomainException('Sepet bulunamadı.');
         }
 
-        DB::transaction(function () use ($cart, $itemOrProductId) {
-            $cartItem = $this->findCartItemForUpdate($cart->id, $itemOrProductId);
+        DB::transaction(function () use ($cart, $itemOrProductId, $variantId) {
+            $cartItem = $this->findCartItemForUpdate($cart->id, $itemOrProductId, $variantId);
 
             if (!$cartItem) {
                 throw new \DomainException('Sepette böyle bir ürün bulunamadı.');
@@ -198,6 +207,34 @@ class CartService
             $cartItem->delete();
         });
 
+        $cart->unsetRelation('items');
+        $cart->load(['items.product', 'items.variant']);
+
+        return $this->formatPayload($cart, $token ?? $cart->guest_token);
+    }
+
+    public function clearCart(Request $request): array
+    {
+        [$cart, $token] = $this->resolveCart($request, false);
+
+        if (!$cart) {
+            $payload = [
+                'items'    => [],
+                'subtotal' => 0.0,
+            ];
+
+            if ($token) {
+                $payload['guest_token'] = $token;
+            }
+
+            return $payload;
+        }
+
+        DB::transaction(function () use ($cart) {
+            CartItem::where('cart_id', $cart->id)->lockForUpdate()->delete();
+        });
+
+        $cart->unsetRelation('items');
         $cart->load(['items.product', 'items.variant']);
 
         return $this->formatPayload($cart, $token ?? $cart->guest_token);
@@ -205,41 +242,46 @@ class CartService
 
     public function mergeGuestCart(int $userId, string $guestToken): array
     {
-        $guestCart = Cart::with(['items.product', 'items.variant'])
-            ->where('guest_token', $guestToken)
-            ->first();
+        return DB::transaction(function () use ($userId, $guestToken) {
+            $guestCart = Cart::with(['items.product', 'items.variant'])
+                ->where('guest_token', $guestToken)
+                ->lockForUpdate()
+                ->first();
 
-        $userCart = Cart::with(['items.product', 'items.variant'])
-            ->where('user_id', $userId)
-            ->first();
+            $userCart = Cart::with(['items.product', 'items.variant'])
+                ->where('user_id', $userId)
+                ->lockForUpdate()
+                ->first();
 
-        if (!$guestCart || $guestCart->items->isEmpty()) {
-            $guestCart?->delete();
+            if (!$guestCart || $guestCart->items->isEmpty()) {
+                $guestCart?->items()->delete();
+                $guestCart?->delete();
+
+                if (!$userCart) {
+                    $userCart = Cart::create([
+                        'user_id'     => $userId,
+                        'guest_token' => null,
+                    ]);
+                }
+
+                $userCart->unsetRelation('items');
+                $userCart->load(['items.product', 'items.variant']);
+
+                return $this->formatPayload($userCart, null);
+            }
 
             if (!$userCart) {
-                $userCart = Cart::create([
+                $guestCart->update([
                     'user_id'     => $userId,
                     'guest_token' => null,
                 ]);
+
+                $guestCart->unsetRelation('items');
+                $guestCart->load(['items.product', 'items.variant']);
+
+                return $this->formatPayload($guestCart, null);
             }
 
-            $userCart->load(['items.product', 'items.variant']);
-
-            return $this->formatPayload($userCart, null);
-        }
-
-        if (!$userCart) {
-            $guestCart->update([
-                'user_id'     => $userId,
-                'guest_token' => null,
-            ]);
-
-            $guestCart->load(['items.product', 'items.variant']);
-
-            return $this->formatPayload($guestCart, null);
-        }
-
-        DB::transaction(function () use ($guestCart, $userCart) {
             foreach ($guestCart->items as $guestItem) {
                 [$product, $variant] = $this->resolveProductAndVariantForUpdate(
                     $guestItem->product_id,
@@ -251,7 +293,7 @@ class CartService
                     continue;
                 }
 
-                $userItem = $this->findCartItemForUpdate($userCart->id, $variant?->id ?? $product->id);
+                $userItem = $this->findCartItemForUpdate($userCart->id, $product->id, $variant?->id);
 
                 $desiredQuantity = ($userItem ? $userItem->quantity : 0) + $guestItem->quantity;
                 $finalQuantity = min($desiredQuantity, $stockLimit);
@@ -269,11 +311,12 @@ class CartService
 
             $guestCart->items()->delete();
             $guestCart->delete();
+
+            $userCart->unsetRelation('items');
+            $userCart->load(['items.product', 'items.variant']);
+
+            return $this->formatPayload($userCart, null);
         });
-
-        $userCart->load(['items.product', 'items.variant']);
-
-        return $this->formatPayload($userCart, null);
     }
 
     /**
@@ -307,19 +350,35 @@ class CartService
         return [$product, $variant];
     }
 
-    private function findCartItemForUpdate(int $cartId, int|string $itemOrProductId): ?CartItem
-    {
-        $byVariant = CartItem::where('cart_id', $cartId)
-            ->where('product_variant_id', $itemOrProductId)
+    private function findCartItemForUpdate(
+        int $cartId,
+        int|string $itemOrProductId,
+        ?int $variantId = null
+    ): ?CartItem {
+        if ($variantId !== null) {
+            $exact = CartItem::where('cart_id', $cartId)
+                ->where('product_id', $itemOrProductId)
+                ->where('product_variant_id', $variantId)
+                ->lockForUpdate()
+                ->first();
+
+            if ($exact) {
+                return $exact;
+            }
+        }
+
+        $byProductWithoutVariant = CartItem::where('cart_id', $cartId)
+            ->where('product_id', $itemOrProductId)
+            ->whereNull('product_variant_id')
             ->lockForUpdate()
             ->first();
 
-        if ($byVariant) {
-            return $byVariant;
+        if ($byProductWithoutVariant) {
+            return $byProductWithoutVariant;
         }
 
         return CartItem::where('cart_id', $cartId)
-            ->where('product_id', $itemOrProductId)
+            ->where('id', $itemOrProductId)
             ->lockForUpdate()
             ->first();
     }
@@ -329,6 +388,22 @@ class CartService
         return $variant ? (int) $variant->stock : (int) $product->stock;
     }
 
+    private function resolveUnitPrice(array $item): float
+    {
+        if (isset($item['variant']['price']) && $item['variant']['price'] !== null) {
+            return (float) $item['variant']['price'];
+        }
+
+        $price = (float) ($item['product']['price'] ?? 0);
+        $discount = $item['product']['discount_price'] ?? null;
+
+        if ($discount !== null && $discount !== '' && (float) $discount > 0 && (float) $discount < $price) {
+            return (float) $discount;
+        }
+
+        return $price;
+    }
+
     private function formatPayload(Cart $cart, ?string $guestToken): array
     {
         $data = $cart->toArray();
@@ -336,9 +411,7 @@ class CartService
 
         if (!empty($data['items']) && is_array($data['items'])) {
             foreach ($data['items'] as &$item) {
-                $unitPrice = isset($item['variant']['price'])
-                    ? (float) $item['variant']['price']
-                    : (float) ($item['product']['discount_price'] ?? $item['product']['price'] ?? 0);
+                $unitPrice = $this->resolveUnitPrice($item);
                 $qty = (int) ($item['quantity'] ?? 0);
                 $lineTotal = round($unitPrice * $qty, 2);
 

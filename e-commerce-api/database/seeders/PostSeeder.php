@@ -3,51 +3,89 @@
 namespace Database\Seeders;
 
 use App\Models\Post;
+use App\Models\Product;
 use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Carbon;
 
 class PostSeeder extends Seeder
 {
     public function run(): void
     {
-        $admin = User::where('email', 'admin@example.com')->first();
-        $authorId = $admin?->id;
+        $authorId = User::where('email', 'admin@example.com')->value('id');
 
-        $posts = [
+        $productIds = Product::whereIn('slug', [
+            'como-formasi',
+            'akilli-telefon',
+            'manyetik-powerbank-10000',
+            'antrenman-esofman-ustu',
+        ])->pluck('id', 'slug');
+
+        $postsData = [
             [
                 'slug'         => 'como-1907-forma-ve-sezon-rehberi',
                 'title'        => 'Como 1907 Forma ve Sezon Rehberi',
-                'excerpt'      => 'Sezonluk forma dokusu, beden seçimi ve mağazamızdaki güncel stok durumu hakkında kısa rehber.',
-                'content'      => "Como 1907 sezonluk formaları, hafif nefes alabilen kumaş yapısı ve sade çizgileriyle hem saha içi antrenmanlarda hem günlük kombinlerde rahat kullanım sunar.\n\nBeden seçerken katmanlı giyim veya günlük rahat kalıp tercihine göre ölçü tablosunu dikkate alabilir, stok yenilemelerinden anında haberdar olmak için ürünü favorilerine ekleyebilirsin.",
-                'cover_image'  => '/images/forma/NicoPaz.jpeg',
+                'excerpt'      => 'Sezonluk forma dokusu, beden seçimi ve stok durumu hakkında kısa rehber.',
+                'content'      => 'Nefes alabilen mikro dokuma kumaş ve beden seçimi önerileri.',
+                'cover_image'  => '/images/forma/como-26-27-kit.jpeg',
+                'product_id'   => $productIds->get('como-formasi'),
                 'status'       => 'published',
-                'published_at' => Carbon::now()->subDays(2),
+                'published_at' => now()->subDays(5),
             ],
             [
                 'slug'         => 'hizli-alisveris-sepet-ve-kupon-ipuclari',
                 'title'        => 'Sepet, Kupon ve Kargo Avantajları',
-                'excerpt'      => 'Sepet kuponlarını nasıl kullanabileceğini, ücretsiz kargo limitini ve sipariş takibini tek bakışta incele.',
-                'content'      => "Sepet ekranında geçerli indirim kodunu girerek sipariş tutarına anında indirim uygulayabilirsin.\n\nBelirlenen tutarın üzerindeki siparişlerde kargo ücretsiz olarak hesaplanır. Siparişini tamamladıktan sonra Siparişlerim sayfasından ödeme veya iptal adımlarını kolayca yönetebilirsin.",
-                'cover_image'  => null,
+                'excerpt'      => 'Sepet kuponlarını nasıl kullanabileceğini ve sipariş takibini incele.',
+                'content'      => 'Minimum sepet tutarına göre kupon uygulama adımları.',
+                'cover_image'  => '/images/banner/banner.jpeg',
+                'product_id'   => null,
                 'status'       => 'published',
-                'published_at' => Carbon::now()->subDay(),
+                'published_at' => now()->subDays(4),
             ],
             [
                 'slug'         => 'yeni-sezon-urun-vitrin-guncellemeleri',
                 'title'        => 'Yeni Sezon Vitrin ve Ürün Güncellemeleri',
                 'excerpt'      => 'Vitrin filtreleme, favori listesi ve ürün detay sayfasındaki yenilikler yayında.',
-                'content'      => "Mağaza vitrininde kategori, fiyat aralığı, stok durumu ve sıralama seçenekleriyle aradığın ürüne çok daha hızlı ulaşabilirsin.\n\nBeğendiğin ürünleri favorilerine kaydedebilir, dilediğin zaman tek tıkla sepetine taşıyabilirsin.",
-                'cover_image'  => null,
+                'content'      => 'Yeni sezon koleksiyonlarımız ve güncellenen detay sayfaları.',
+                'cover_image'  => '/images/akilliTelefon/akilli-telefon2.jpeg',
+                'product_id'   => $productIds->get('akilli-telefon'),
                 'status'       => 'published',
-                'published_at' => Carbon::now(),
+                'published_at' => now()->subDays(3),
+            ],
+            [
+                'slug'         => 'sarj-ve-batarya-bakim-rehberi',
+                'title'        => 'Telefon ve Powerbank Batarya Bakım Rehberi',
+                'excerpt'      => 'Batarya sağlığını korumak için günlük şarj alışkanlıkları.',
+                'content'      => 'Aşırı ısıdan kaçınma ve hızlı şarj kullanım ipuçları.',
+                'cover_image'  => '/images/kablosuz-kulaklik/kablosuz-kulaklik-2.jpeg',
+                'product_id'   => $productIds->get('manyetik-powerbank-10000'),
+                'status'       => 'draft',
+                'published_at' => null,
+            ],
+            [
+                'slug'         => 'antrenman-ekipmani-secimi',
+                'title'        => 'Antrenman Ekipmanı Seçimi',
+                'excerpt'      => 'Salon ve açık alan antrenmanları için doğru kumaş ve matara tercihi.',
+                'content'      => 'Ter tutmayan katmanlar ve günlük hidrasyon önerileri.',
+                'cover_image'  => '/images/esofman/gorsel1.jpeg',
+                'product_id'   => $productIds->get('antrenman-esofman-ustu'),
+                'status'       => 'published',
+                'published_at' => now()->subDays(1),
             ],
         ];
 
-        foreach ($posts as $postData) {
+        foreach ($postsData as $post) {
             Post::updateOrCreate(
-                ['slug' => $postData['slug']],
-                array_merge($postData, ['author_id' => $authorId])
+                ['slug' => $post['slug']],
+                [
+                    'author_id'    => $authorId,
+                    'product_id'   => $post['product_id'],
+                    'title'        => $post['title'],
+                    'excerpt'      => $post['excerpt'],
+                    'content'      => $post['content'],
+                    'cover_image'  => $post['cover_image'],
+                    'status'       => $post['status'],
+                    'published_at' => $post['published_at'],
+                ]
             );
         }
     }

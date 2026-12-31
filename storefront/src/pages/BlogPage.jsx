@@ -30,6 +30,20 @@ function extractPostImage(post) {
   return null;
 }
 
+function resolveProductHref(post) {
+  const productId = post?.product_id ?? post?.product?.id;
+  if (productId) {
+    return `/products/${productId}`;
+  }
+
+  const productSlug = post?.product_slug ?? post?.product?.slug;
+  if (productSlug) {
+    return `/products/${productSlug}`;
+  }
+
+  return '';
+}
+
 function splitParagraphs(text) {
   if (!text) return [];
   return String(text)
@@ -151,6 +165,7 @@ export default function BlogPage({
       '';
     const paragraphs = splitParagraphs(content);
     const coverImage = extractPostImage(activePost);
+    const productHref = resolveProductHref(activePost);
     const publishedAt =
       activePost?.published_at ?? activePost?.created_at ?? null;
     const authorName =
@@ -171,6 +186,11 @@ export default function BlogPage({
           </div>
 
           <div className="page-header-actions">
+            {!loading && productHref && (
+              <Link to={productHref} className="btn-primary nav-link">
+                Ürüne Git
+              </Link>
+            )}
             <Link to="/blog" className="btn-secondary nav-link">
               Tüm Yazılar
             </Link>
@@ -319,6 +339,7 @@ export default function BlogPage({
               const title =
                 post.title ?? post.baslik ?? `Yazı #${post.id ?? idx + 1}`;
               const coverImage = extractPostImage(post);
+              const productHref = resolveProductHref(post);
               const excerpt =
                 post.excerpt ??
                 post.summary ??
@@ -354,6 +375,12 @@ export default function BlogPage({
                     <Link to={`/blog/${postSlug}`} className="nav-link active">
                       Oku
                     </Link>
+
+                    {productHref && (
+                      <Link to={productHref} className="btn-secondary nav-link">
+                        Ürüne Git
+                      </Link>
+                    )}
 
                     {isAdmin && onDeletePost && post.id && (
                       <button

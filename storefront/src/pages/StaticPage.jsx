@@ -72,7 +72,7 @@ export default function StaticPage() {
         </div>
 
         <Link to="/" className="btn-secondary nav-link">
-          Ürünlere Dön
+          Ana Sayfaya Dön
         </Link>
       </div>
 

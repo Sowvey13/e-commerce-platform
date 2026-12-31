@@ -1,16 +1,44 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+
+function isSafeInternalPath(candidate) {
+  if (typeof candidate !== 'string') return false;
+  const trimmed = candidate.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return false;
+  if (/^\/\\/.test(trimmed)) return false;
+  return true;
+}
+
+function resolveRedirectTarget(searchParams, state) {
+  const queryTarget = searchParams.get('redirect');
+  const candidate =
+    queryTarget && queryTarget.trim()
+      ? queryTarget.trim()
+      : typeof state?.from === 'string' && state.from.trim()
+        ? state.from.trim()
+        : '/';
+
+  return isSafeInternalPath(candidate) ? candidate : '/';
+}
 
 export default function LoginPage({ onLogin, authLoading }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const redirectTo = resolveRedirectTarget(searchParams, location.state);
+  const registerLink =
+    redirectTo !== '/'
+      ? `/register?redirect=${encodeURIComponent(redirectTo)}`
+      : '/register';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     const ok = await onLogin({ email: email.trim(), password });
     if (ok) {
-      navigate('/');
+      navigate(redirectTo, { replace: true });
     }
   };
 
@@ -20,7 +48,11 @@ export default function LoginPage({ onLogin, authLoading }) {
         <div className="card-panel auth-card">
           <div className="auth-header">
             <h1 className="auth-title">Giriş Yap</h1>
-            <p className="auth-subtitle">Hesabına giriş yap.</p>
+            <p className="auth-subtitle">
+              {redirectTo === '/cart'
+                ? 'Sepetiniz birleştirilerek sepet sayfasına yönlendirileceksiniz.'
+                : 'Hesabına giriş yap.'}
+            </p>
           </div>
 
           <form onSubmit={handleSubmit} className="form-stack">
@@ -60,7 +92,11 @@ export default function LoginPage({ onLogin, authLoading }) {
           <div className="auth-footer">
             <span>
               Hesabın yok mu?{' '}
-              <Link to="/register" className="btn-link-inline">
+              <Link
+                to={registerLink}
+                state={{ from: redirectTo }}
+                className="btn-link-inline"
+              >
                 Kayıt Ol
               </Link>
             </span>

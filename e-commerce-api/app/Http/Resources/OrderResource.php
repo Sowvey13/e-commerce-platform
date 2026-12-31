@@ -19,6 +19,9 @@ class OrderResource extends JsonResource
             'shipping_fee'    => (float) ($this->shipping_fee ?? 0),
             'total_amount'    => (float) $this->total_amount,
             'status'          => $this->status,
+            'payment_status'  => $this->payment_status ?? ($this->status === 'paid' ? 'paid' : 'unpaid'),
+            'payment_method'  => $this->payment_method,
+            'paid_at'         => $this->formatDate($this->paid_at),
             'address'         => new AddressResource($this->whenLoaded('address')),
             'items'           => $this->whenLoaded('items', function () {
                 return $this->items->map(function ($item) {
@@ -37,7 +40,20 @@ class OrderResource extends JsonResource
                     ];
                 });
             }),
-            'created_at'      => $this->created_at?->toISOString(),
+            'created_at'      => $this->formatDate($this->created_at),
         ];
+    }
+
+    private function formatDate(mixed $value): ?string
+    {
+        if (!$value) {
+            return null;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format(\DateTimeInterface::ATOM);
+        }
+
+        return (string) $value;
     }
 }

@@ -1,234 +1,295 @@
-function formatOrderStatus(status) {
-  const normalized = String(status || '').toLowerCase();
-  if (normalized === 'paid') return 'Ödendi (paid)';
-  if (normalized === 'processing') return 'Hazırlanıyor (processing)';
-  if (normalized === 'shipped') return 'Kargolandı (shipped)';
-  if (normalized === 'delivered') return 'Teslim Edildi (delivered)';
-  if (normalized === 'cancelled' || normalized === 'canceled') {
-    return 'İptal Edildi (cancelled)';
-  }
-  return 'Beklemede (pending)';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getAdminOrders, getAdminUsers } from '../services/api';
+
+const USERS_PER_PAGE = 6;
+const HISTORY_PER_PAGE = 5;
+
+function formatMoney(value) {
+  const num = Number(value || 0);
+  return `${num.toLocaleString('tr-TR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} TL`;
 }
 
-function formatDate(rawDate) {
-  if (!rawDate) return '';
-  const parsed = new Date(rawDate);
-  if (Number.isNaN(parsed.getTime())) return String(rawDate);
-  return parsed.toLocaleString('tr-TR', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+function formatDate(value) {
+  if (!value) return '-';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString('tr-TR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
 }
 
-function isTerminalStatus(status) {
-  const normalized = String(status || '').toLowerCase();
-  return ['delivered', 'cancelled', 'canceled'].includes(normalized);
+function extractList(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.items)) return payload.items;
+  if (Array.isArray(payload?.data)) return payload.data;
+  return [];
 }
 
-function isActiveOrder(status) {
-  return !isTerminalStatus(status);
+function getOrderItems(order) {
+  return order?.items ?? order?.order_items ?? [];
 }
 
-function OrderCard({
-  order,
-  updatingOrderId,
-  canUpdateOrderStatus = true,
-  onUpdateOrderStatus,
-}) {
-  const status = order.status ?? order.order_status ?? 'pending';
-  const totalAmount =
-    order.total_amount ?? order.total_price ?? order.total ?? 0;
-  const items = Array.isArray(order.items)
-    ? order.items
-    : Array.isArray(order.order_items)
-      ? order.order_items
-      : [];
-  const isUpdating = updatingOrderId === order.id;
-  const isLocked = isTerminalStatus(status) || !canUpdateOrderStatus;
+export default function UsersPage({ setError }) {
+  const [users, setUsers] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [selectedUserId, setSelectedUserId] = useState(null);
+  const [usersPage, setUsersPage] = useState(1);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [loading, setLoading] = useState(true);
 
-  return (
-    <div className="list-item order-card">
-      <div>
-        <div className="order-card-header">
-          <strong>Sipariş #{order.id}</strong>
-          <span className="badge-role">{formatOrderStatus(status)}</span>
-        </div>
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError?.('');
 
-        <div className="item-meta order-card-meta">
-          Toplam: {totalAmount} TL
-          {order.created_at ? ` • ${formatDate(order.created_at)}` : ''}
-        </div>
+      const [usersRes, ordersRes] = await Promise.all([
+        getAdminUsers({ per_page: 100 }),
+        getAdminOrders({ per_page: 200 }),
+      ]);
 
-        {items.length > 0 && (
-          <div className="item-meta order-card-items">
-            {items.map((item, idx) => {
-              const name =
-                item.product_name ??
-                item.product?.name ??
-                `Ürün #${item.product_id ?? idx + 1}`;
-              const qty = item.quantity ?? 1;
-              const unitPrice = item.unit_price;
-              return (
-                <div key={item.id ?? idx}>
-                  - {name} × {qty}
-                  {unitPrice !== undefined ? ` (${unitPrice} TL)` : ''}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      const userList = extractList(usersRes);
+      const orderList = extractList(ordersRes);
 
-      {onUpdateOrderStatus && (
-        <div className="order-card-actions">
-          <div className="order-card-controls">
-            <select
-              value={status}
-              disabled={isUpdating || isLocked}
-              onChange={(e) => onUpdateOrderStatus(order.id, e.target.value)}
-            >
-              <option value="pending">pending</option>
-              <option value="paid">paid</option>
-              <option value="processing">processing</option>
-              <option value="shipped">shipped</option>
-              <option value="delivered">delivered</option>
-              <option value="cancelled">cancelled</option>
-            </select>
-            {isUpdating && <span className="item-meta">Güncelleniyor...</span>}
-          </div>
-          {!canUpdateOrderStatus ? (
-            <span className="order-card-note">
-              Sipariş durumu değiştirme yetkisi admin rolündedir.
-            </span>
-          ) : isTerminalStatus(status) ? (
-            <span className="order-card-note">Son durum — değiştirilemez</span>
-          ) : (
-            <span className="order-card-note">
-              Not: cancelled seçilirse stok iade edilir.
-            </span>
-          )}
-        </div>
-      )}
-    </div>
+      setUsers(userList);
+      setOrders(orderList);
+
+      if (userList.length > 0) {
+        setSelectedUserId((prev) => prev ?? userList[0].id);
+      }
+    } catch (err) {
+      setError?.(err.message || 'Kullanıcı ve sipariş geçmişi yüklenemedi.');
+    } finally {
+      setLoading(false);
+    }
+  }, [setError]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const ordersByUser = useMemo(() => {
+    const map = new Map();
+    orders.forEach((o) => {
+      const key = String(o.user_id ?? o.user?.id ?? '');
+      if (!key) return;
+      const list = map.get(key) || [];
+      list.push(o);
+      map.set(key, list);
+    });
+    return map;
+  }, [orders]);
+
+  const totalUserPages = Math.max(1, Math.ceil(users.length / USERS_PER_PAGE));
+  const safeUsersPage = Math.min(usersPage, totalUserPages);
+  const pagedUsers = useMemo(() => {
+    const start = (safeUsersPage - 1) * USERS_PER_PAGE;
+    return users.slice(start, start + USERS_PER_PAGE);
+  }, [users, safeUsersPage]);
+
+  const selectedUser = useMemo(
+    () => users.find((u) => String(u.id) === String(selectedUserId)) || null,
+    [users, selectedUserId]
   );
-}
 
-export default function UsersPage({
-  users,
-  usersLoading,
-  selectedUser,
-  userOrders = [],
-  userOrdersLoading = false,
-  updatingOrderId = null,
-  canUpdateOrderStatus = true,
-  onSelectUser,
-  onUpdateOrderStatus,
-}) {
-  const activeOrders = userOrders.filter((o) =>
-    isActiveOrder(o.status ?? o.order_status)
+  const userOrders = useMemo(() => {
+    if (!selectedUser) return [];
+    return ordersByUser.get(String(selectedUser.id)) || [];
+  }, [ordersByUser, selectedUser]);
+
+  const totalHistoryPages = Math.max(
+    1,
+    Math.ceil(userOrders.length / HISTORY_PER_PAGE)
   );
+  const safeHistoryPage = Math.min(historyPage, totalHistoryPages);
+  const pagedHistory = useMemo(() => {
+    const start = (safeHistoryPage - 1) * HISTORY_PER_PAGE;
+    return userOrders.slice(start, start + HISTORY_PER_PAGE);
+  }, [userOrders, safeHistoryPage]);
+
+  const handleSelectUser = (userId) => {
+    setSelectedUserId(userId);
+    setHistoryPage(1);
+  };
+
+  const ordersTarget = selectedUser
+    ? `/orders?userId=${encodeURIComponent(selectedUser.id)}`
+    : '/orders';
 
   return (
     <div className="page-shell">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Kullanıcı Listesi</h1>
+          <h1 className="page-title">Kullanıcılar</h1>
           <p className="page-subtitle">
-            Kullanıcıya tıklayarak aktif siparişini, sipariş geçmişini ve durumlarını yönet.
+            Hesap listesi ve seçili kullanıcının alışveriş geçmişi
           </p>
         </div>
+        <Link to={ordersTarget} className="btn-secondary">
+          Siparişlere Git
+        </Link>
       </div>
 
-      <section className="card-panel">
-        <h2 className="section-title">Kayıtlı Kullanıcılar ({users.length})</h2>
-
-        {usersLoading ? (
-          <p className="status-message">Kullanıcılar yükleniyor...</p>
-        ) : users.length === 0 ? (
-          <p className="empty-message">Listelenecek kullanıcı bulunamadı.</p>
-        ) : (
-          <div className="list-stack">
-            {users.map((u) => {
-              const isSelected = selectedUser?.id === u.id;
-              return (
-                <div
-                  key={u.id}
-                  className={`list-item list-item-selectable ${
-                    isSelected ? 'list-item-selected' : ''
-                  }`}
-                  onClick={() => onSelectUser?.(u)}
-                >
-                  <div>
-                    <strong>{u.name ?? `Kullanıcı #${u.id}`}</strong>
-                    <div className="item-meta">{u.email}</div>
-                  </div>
-
-                  <span className="badge-role">{u.role ?? 'customer'}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {selectedUser && (
+      <div className="users-split-grid">
         <section className="card-panel">
-          <h2 className="section-title">
-            {selectedUser.name ?? `Kullanıcı #${selectedUser.id}`} — Siparişleri
-          </h2>
-          <p className="item-meta selected-user-email">
-            {selectedUser.email}
-          </p>
+          <div className="panel-head-row">
+            <h2 className="section-title">Kullanıcılar</h2>
+            <span className="item-meta">{users.length} kayıt</span>
+          </div>
 
-          {userOrdersLoading ? (
-            <p className="status-message">Siparişler yükleniyor...</p>
+          {loading ? (
+            <p className="status-message">Yükleniyor...</p>
+          ) : pagedUsers.length === 0 ? (
+            <p className="empty-message">Kullanıcı bulunamadı.</p>
           ) : (
-            <>
-              <div className="subsection-block">
-                <h3 className="subsection-title">
-                  Aktif Siparişler ({activeOrders.length})
-                </h3>
-                {activeOrders.length === 0 ? (
-                  <p className="empty-message">Aktif siparişi bulunmuyor.</p>
-                ) : (
-                  <div className="list-stack">
-                    {activeOrders.map((order) => (
-                      <OrderCard
-                        key={order.id}
-                        order={order}
-                        updatingOrderId={updatingOrderId}
-                        canUpdateOrderStatus={canUpdateOrderStatus}
-                        onUpdateOrderStatus={onUpdateOrderStatus}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
+            <div className="list-stack">
+              {pagedUsers.map((u) => {
+                const isSelected = String(u.id) === String(selectedUserId);
+                const count = (ordersByUser.get(String(u.id)) || []).length;
 
-              <div className="subsection-block">
-                <h3 className="subsection-title">
-                  Sipariş Geçmişi ({userOrders.length})
-                </h3>
-                {userOrders.length === 0 ? (
-                  <p className="empty-message">Kayıtlı siparişi bulunmuyor.</p>
-                ) : (
-                  <div className="list-stack">
-                    {userOrders.map((order) => (
-                      <OrderCard
-                        key={order.id}
-                        order={order}
-                        updatingOrderId={updatingOrderId}
-                        canUpdateOrderStatus={canUpdateOrderStatus}
-                        onUpdateOrderStatus={onUpdateOrderStatus}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            </>
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => handleSelectUser(u.id)}
+                    className={`user-row-btn ${isSelected ? 'is-selected' : ''}`}
+                  >
+                    <div className="user-row-main">
+                      <strong>{u.name || `Kullanıcı #${u.id}`}</strong>
+                      <span className="item-meta">{u.email || '-'}</span>
+                    </div>
+                    <div className="user-row-meta">
+                      <span className="status-badge status-badge--inactive">
+                        {u.role || 'customer'}
+                      </span>
+                      <span className="item-meta">{count} sipariş</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {users.length > USERS_PER_PAGE && (
+            <div className="pagination-bar">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={safeUsersPage <= 1}
+                onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
+              >
+                Önceki
+              </button>
+              <span className="item-meta">
+                {safeUsersPage} / {totalUserPages}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={safeUsersPage >= totalUserPages}
+                onClick={() =>
+                  setUsersPage((p) => Math.min(totalUserPages, p + 1))
+                }
+              >
+                Sonraki
+              </button>
+            </div>
           )}
         </section>
-      )}
+
+        <section className="card-panel">
+          <div className="panel-head-row">
+            <div>
+              <h2 className="section-title">Alışveriş Geçmişi</h2>
+              {selectedUser && (
+                <p className="page-subtitle">
+                  {selectedUser.name} · {selectedUser.email}
+                </p>
+              )}
+            </div>
+            <Link to={ordersTarget} className="btn-link-subtle">
+              Durum Yönetimi →
+            </Link>
+          </div>
+
+          {loading ? (
+            <p className="status-message">Yükleniyor...</p>
+          ) : pagedHistory.length === 0 ? (
+            <p className="empty-message">
+              Bu kullanıcıya ait sipariş bulunmuyor.
+            </p>
+          ) : (
+            <div className="list-stack">
+              {pagedHistory.map((order) => {
+                const items = getOrderItems(order);
+                const statusKey = String(order.status || 'pending').toLowerCase();
+
+                return (
+                  <div key={order.id} className="clean-order-card">
+                    <div className="clean-order-top">
+                      <div className="order-card-header">
+                        <strong>Sipariş #{order.id}</strong>
+                        <span className={`status-badge status-badge--${statusKey}`}>
+                          {statusKey}
+                        </span>
+                      </div>
+                      <strong>{formatMoney(order.total_amount)}</strong>
+                    </div>
+
+                    <div className="item-meta order-card-meta">
+                      {formatDate(order.created_at)}
+                    </div>
+
+                    {items.length > 0 && (
+                      <div className="clean-order-items">
+                        {items.map((it, idx) => (
+                          <span key={it.id ?? idx} className="item-chip">
+                            {it.product_name || it.product?.name || 'Ürün'} ×{' '}
+                            {it.quantity || 1}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {userOrders.length > HISTORY_PER_PAGE && (
+            <div className="pagination-bar">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={safeHistoryPage <= 1}
+                onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+              >
+                Önceki
+              </button>
+              <span className="item-meta">
+                {safeHistoryPage} / {totalHistoryPages}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={safeHistoryPage >= totalHistoryPages}
+                onClick={() =>
+                  setHistoryPage((p) => Math.min(totalHistoryPages, p + 1))
+                }
+              >
+                Sonraki
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

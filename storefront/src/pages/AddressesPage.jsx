@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { resolvePostOnboardingRedirect } from '../App';
 
 const EMPTY_FORM = {
   title: '',
@@ -10,14 +11,38 @@ const EMPTY_FORM = {
   is_default: false,
 };
 
+function isUserEmailVerified(user) {
+  if (!user) return false;
+  return Boolean(
+    user.email_verified_at ||
+      user.is_email_verified ||
+      user.is_verified ||
+      user.verified_at ||
+      user.email_verified
+  );
+}
+
 export default function AddressesPage({
   token,
+  user = null,
+  cartCount = 0,
   addresses = [],
   addressesLoading = false,
   onCreateAddress,
   onUpdateAddress,
   onDeleteAddress,
 }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const explicitRedirect = (
+    searchParams.get('redirect') ||
+    (typeof location.state?.from === 'string' ? location.state.from : '')
+  ).trim();
+  const redirectTarget = resolvePostOnboardingRedirect(cartCount, explicitRedirect);
+  const emailVerified = isUserEmailVerified(user);
+
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -30,10 +55,14 @@ export default function AddressesPage({
           <div>
             <h1 className="page-title">Adreslerim</h1>
             <p className="page-subtitle">
-              Teslimat adreslerini yönetmek için önce giriş yapmalısın.
+              Teslimat adreslerini yönetmek için hesabına giriş yapabilirsin.
             </p>
           </div>
-          <Link to="/login" className="nav-link active">
+          <Link
+            to={`/login?redirect=${encodeURIComponent('/addresses')}`}
+            state={{ from: '/addresses' }}
+            className="nav-link active"
+          >
             Giriş Yap
           </Link>
         </div>
@@ -69,7 +98,7 @@ export default function AddressesPage({
     setLocalError('');
 
     if (!form.title.trim() || !form.city.trim() || !form.address_line.trim()) {
-      setLocalError('Adres başlığı, şehir ve açık adres alanları zorunludur.');
+      setLocalError('Adres başlığı, şehir ve açık adres alanlarını doldurabilir misin?');
       return;
     }
 
@@ -84,6 +113,7 @@ export default function AddressesPage({
 
     try {
       setSubmitting(true);
+      const isCreating = !editingId;
       const ok = editingId
         ? await onUpdateAddress(editingId, payload)
         : await onCreateAddress(payload);
@@ -91,6 +121,9 @@ export default function AddressesPage({
       if (ok) {
         setEditingId(null);
         setForm(EMPTY_FORM);
+        if (isCreating) {
+          navigate(redirectTarget, { replace: true });
+        }
       }
     } finally {
       setSubmitting(false);
@@ -103,13 +136,17 @@ export default function AddressesPage({
         <div>
           <h1 className="page-title">Adres Yönetimi</h1>
           <p className="page-subtitle">
-            Teslimat adreslerini ekle, düzenle veya sil.
+            {redirectTarget === '/cart'
+              ? 'Teslimat adresini kaydettiğinde sepetine yönlendirileceksin.'
+              : 'Teslimat adreslerini buradan ekleyip düzenleyebilirsin.'}
           </p>
         </div>
-        <Link to="/cart" className="nav-link active">
-          Sepete Dön
+        <Link to={redirectTarget} className="nav-link active">
+          {redirectTarget === '/cart' ? 'Sepete Dön' : 'Ürünlere Dön'}
         </Link>
       </div>
+
+      
 
       <section className="card-panel">
         <h2 className="section-title">

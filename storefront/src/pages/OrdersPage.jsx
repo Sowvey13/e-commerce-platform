@@ -1,5 +1,16 @@
 import { Link } from 'react-router-dom';
 
+function resolveOrderStatus(order) {
+  const status = String(order?.status ?? order?.order_status ?? 'pending').toLowerCase();
+  const paymentStatus = String(order?.payment_status ?? '').toLowerCase();
+
+  if (paymentStatus === 'paid' && status === 'pending') {
+    return 'paid';
+  }
+
+  return status || 'pending';
+}
+
 function getStatusMeta(status) {
   const normalized = String(status || '').toLowerCase();
 
@@ -54,9 +65,15 @@ function formatDate(rawDate) {
   });
 }
 
-function canPayOrder(status) {
-  const normalized = String(status || '').toLowerCase();
-  return normalized === 'pending' || normalized === 'unpaid';
+function canPayOrder(order) {
+  const status = resolveOrderStatus(order);
+  const paymentStatus = String(order?.payment_status ?? '').toLowerCase();
+
+  if (paymentStatus === 'paid' || paymentStatus === 'refunded') {
+    return false;
+  }
+
+  return status === 'pending' || status === 'unpaid';
 }
 
 function extractOrderItemImage(item) {
@@ -117,7 +134,7 @@ export default function OrdersPage({
             Oluşturduğun siparişleri, maliyet kırılımını ve ödeme/iptal aksiyonlarını buradan takip et.
           </p>
         </div>
-        <Link to="/" className="btn-secondary nav-link">
+        <Link to="/products" className="btn-secondary nav-link">
           Alışverişe Dön
         </Link>
       </div>
@@ -133,7 +150,7 @@ export default function OrdersPage({
           <div className="stack-list">
             {orders.map((order) => {
               const orderId = order.id;
-              const status = order.status ?? order.order_status ?? 'pending';
+              const status = resolveOrderStatus(order);
               const statusMeta = getStatusMeta(status);
               const subtotalAmount =
                 order.subtotal_amount ?? order.ara_toplam ?? null;
@@ -249,12 +266,12 @@ export default function OrdersPage({
                     </div>
                   </div>
 
-                  {canPayOrder(status) && (
+                  {canPayOrder(order) && (
                     <div className="qty-controls">
                       <button
                         type="button"
                         disabled={payingOrderId === orderId}
-                        onClick={() => onPayOrder(orderId)}
+                        onClick={() => onPayOrder?.(orderId)}
                       >
                         {payingOrderId === orderId
                           ? 'İşleniyor...'

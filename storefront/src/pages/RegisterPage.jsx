@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+
+function resolveRedirectTarget(searchParams, state) {
+  const queryTarget = searchParams.get('redirect');
+  const candidate = queryTarget || state?.from || '/';
+  if (typeof candidate === 'string' && candidate.startsWith('/') && !candidate.startsWith('//')) {
+    return candidate;
+  }
+  return '/';
+}
 
 export default function RegisterPage({ onRegister, authLoading }) {
   const [name, setName] = useState('');
@@ -8,6 +17,14 @@ export default function RegisterPage({ onRegister, authLoading }) {
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [localError, setLocalError] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const redirectTo = resolveRedirectTarget(searchParams, location.state);
+  const loginLink =
+    redirectTo !== '/'
+      ? `/login?redirect=${encodeURIComponent(redirectTo)}`
+      : '/login';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -26,7 +43,7 @@ export default function RegisterPage({ onRegister, authLoading }) {
     });
 
     if (ok) {
-      navigate('/');
+      navigate(redirectTo, { replace: true });
     }
   };
 
@@ -36,7 +53,11 @@ export default function RegisterPage({ onRegister, authLoading }) {
         <div className="card-panel auth-card">
           <div className="auth-header">
             <h1 className="auth-title">Kayıt Ol</h1>
-            <p className="auth-subtitle">Yeni hesap oluştur.</p>
+            <p className="auth-subtitle">
+              {redirectTo === '/cart'
+                ? 'Yeni hesap oluştur, misafir sepetin otomatik aktarılsın.'
+                : 'Yeni hesap oluştur.'}
+            </p>
           </div>
 
           <form onSubmit={handleSubmit} className="form-stack">
@@ -102,7 +123,11 @@ export default function RegisterPage({ onRegister, authLoading }) {
           <div className="auth-footer">
             <span>
               Zaten hesabın var mı?{' '}
-              <Link to="/login" className="btn-link-inline">
+              <Link
+                to={loginLink}
+                state={{ from: redirectTo }}
+                className="btn-link-inline"
+              >
                 Giriş Yap
               </Link>
             </span>

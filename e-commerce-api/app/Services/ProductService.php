@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Http\Resources\ProductResource;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -15,9 +16,10 @@ class ProductService
 {
     private const LIST_KEYS_CACHE_KEY = 'products:list:keys';
 
-    public function list(array $filters): array
+    public function list(array $filters, string $role = 'guest'): array
     {
         $normalized = $filters;
+        $normalized['_role'] = strtolower(trim($role) ?: 'guest');
         ksort($normalized);
         $cacheKey = 'products:list:' . md5(json_encode($normalized));
 
@@ -26,8 +28,16 @@ class ProductService
             $paginator = $this->applySorting($this->buildQuery($filters), $filters['sort'] ?? null)
                 ->paginate($perPage);
 
+            $items = collect($paginator->items())
+                ->map(function ($product) {
+                    $resolved = (new ProductResource($product))->resolve();
+                    return json_decode(json_encode($resolved), true) ?? [];
+                })
+                ->values()
+                ->all();
+
             return [
-                'items' => ProductResource::collection(collect($paginator->items()))->resolve(),
+                'items' => $items,
                 'meta'  => $this->paginationMeta($paginator),
             ];
         });
@@ -41,7 +51,7 @@ class ProductService
     {
         $product = Product::with(['category', 'variants'])->find($id);
 
-        if (!$product) {
+        if (! $product) {
             throw new ModelNotFoundException('Ürün bulunamadı.');
         }
 
@@ -50,6 +60,7 @@ class ProductService
 
     public function create(array $data): Product
     {
+        unset($data['image']);
         $variantsInput = $data['variants'] ?? null;
         unset($data['variants']);
 
@@ -59,6 +70,7 @@ class ProductService
             $product = Product::create($data);
 
             $this->syncInitialVariants($product, $variantsInput);
+            $this->syncProductStock($product);
 
             return $product;
         });
@@ -70,11 +82,12 @@ class ProductService
 
     public function update(int|string $id, array $data): Product
     {
+        unset($data['image']);
         $product = $this->findOrFail($id);
         $variantsInput = $data['variants'] ?? null;
         unset($data['variants']);
 
-        if (isset($data['name'])) {
+        if (isset($data['name']) && $data['name'] !== $product->name) {
             $data['slug'] = $this->generateUniqueSlug($data['name']);
         }
 
@@ -84,6 +97,7 @@ class ProductService
             if (is_array($variantsInput) && count($variantsInput) > 0) {
                 $product->variants()->delete();
                 $this->syncInitialVariants($product, $variantsInput);
+                $this->syncProductStock($product);
             } elseif (isset($data['price']) || isset($data['discount_price']) || isset($data['stock'])) {
                 $defaultVariant = $product->variants()->where('is_default', true)->first();
                 if ($defaultVariant) {
@@ -91,6 +105,7 @@ class ProductService
                         'price' => $data['discount_price'] ?? $data['price'] ?? $defaultVariant->price,
                         'stock' => isset($data['stock']) ? max(0, (int) $data['stock']) : $defaultVariant->stock,
                     ]);
+                    $this->syncProductStock($product);
                 }
             }
         });
@@ -103,13 +118,29 @@ class ProductService
     public function delete(int|string $id): void
     {
         $product = $this->findOrFail($id);
-        $product->delete();
+
+        DB::transaction(function () use ($product) {
+            $product->variants()->delete();
+            $product->delete();
+        });
+
         $this->clearProductListCache();
+    }
+
+    public function syncProductStock(Product $product): void
+    {
+        $variants = $product->variants()->get();
+
+        if ($variants->isNotEmpty()) {
+            $product->update([
+                'stock' => (int) $variants->sum('stock'),
+            ]);
+        }
     }
 
     private function syncInitialVariants(Product $product, ?array $variantsInput): void
     {
-        if (!is_array($variantsInput) || count($variantsInput) === 0) {
+        if (! is_array($variantsInput) || count($variantsInput) === 0) {
             ProductVariant::create([
                 'product_id' => $product->id,
                 'name'       => 'Standart',
@@ -124,10 +155,10 @@ class ProductService
             return;
         }
 
-        $hasDefault = collect($variantsInput)->contains(fn ($v) => !empty($v['is_default']));
+        $hasDefault = collect($variantsInput)->contains(fn ($v) => ! empty($v['is_default']));
 
         foreach ($variantsInput as $index => $variantData) {
-            $isDefault = !empty($variantData['is_default']) || (!$hasDefault && $index === 0);
+            $isDefault = ! empty($variantData['is_default']) || (! $hasDefault && $index === 0);
 
             ProductVariant::create([
                 'product_id' => $product->id,
@@ -146,15 +177,26 @@ class ProductService
     {
         $query = Product::with(['category', 'variants']);
 
-        if (!empty($filters['category_id'])) {
-            $query->where('category_id', (int) $filters['category_id']);
+        $categoryFilter = $filters['category_id'] ?? $filters['category'] ?? null;
+        if (! empty($categoryFilter)) {
+            $categoryIds = $this->resolveCategoryDescendantIds($categoryFilter);
+            if ($categoryIds !== []) {
+                $query->whereIn('category_id', $categoryIds);
+            } else {
+                $query->where('category_id', is_numeric($categoryFilter) ? (int) $categoryFilter : 0);
+            }
         }
 
-        if (!empty($filters['search'])) {
+        if (! empty($filters['status'])) {
+            $query->where('status', (string) $filters['status']);
+        }
+
+        if (! empty($filters['search'])) {
             $search = trim((string) $filters['search']);
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', '%' . $search . '%')
-                    ->orWhere('description', 'like', '%' . $search . '%');
+                    ->orWhere('description', 'like', '%' . $search . '%')
+                    ->orWhere('slug', 'like', '%' . $search . '%');
             });
         }
 
@@ -166,11 +208,49 @@ class ProductService
             $query->where('price', '<=', (float) $filters['max_price']);
         }
 
-        if (!empty($filters['in_stock'])) {
+        if (! empty($filters['in_stock'])) {
             $query->where('stock', '>', 0);
         }
 
         return $query;
+    }
+
+    private function resolveCategoryDescendantIds(int|string $categoryFilter): array
+    {
+        $categories = Category::query()->select(['id', 'slug', 'parent_id'])->get();
+        if ($categories->isEmpty()) {
+            return [];
+        }
+
+        $root = is_numeric($categoryFilter)
+            ? $categories->firstWhere('id', (int) $categoryFilter)
+            : $categories->firstWhere('slug', (string) $categoryFilter);
+
+        if (! $root) {
+            return [];
+        }
+
+        $childrenByParent = [];
+        foreach ($categories as $cat) {
+            if ($cat->parent_id !== null) {
+                $childrenByParent[(int) $cat->parent_id][] = (int) $cat->id;
+            }
+        }
+
+        $ids = [(int) $root->id];
+        $queue = [(int) $root->id];
+
+        while ($queue !== []) {
+            $currentId = array_shift($queue);
+            foreach ($childrenByParent[$currentId] ?? [] as $childId) {
+                if (! in_array($childId, $ids, true)) {
+                    $ids[] = $childId;
+                    $queue[] = $childId;
+                }
+            }
+        }
+
+        return $ids;
     }
 
     private function applySorting($query, ?string $sort)
@@ -202,7 +282,7 @@ class ProductService
     {
         $keys = Cache::get(self::LIST_KEYS_CACHE_KEY, []);
 
-        if (!in_array($key, $keys, true)) {
+        if (! in_array($key, $keys, true)) {
             $keys[] = $key;
             Cache::put(self::LIST_KEYS_CACHE_KEY, $keys, now()->addHours(24));
         }

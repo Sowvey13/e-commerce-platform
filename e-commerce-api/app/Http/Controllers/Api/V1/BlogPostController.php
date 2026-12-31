@@ -56,6 +56,7 @@ class BlogPostController extends Controller
             'excerpt'      => 'nullable|string|max:500',
             'content'      => 'required|string',
             'cover_image'  => 'nullable|string|max:500',
+            'product_id'   => 'nullable|integer|exists:products,id',
             'status'       => 'nullable|in:draft,published',
             'published_at' => 'nullable|date',
         ]);
@@ -73,6 +74,7 @@ class BlogPostController extends Controller
             'excerpt'      => 'nullable|string|max:500',
             'content'      => 'sometimes|required|string',
             'cover_image'  => 'nullable|string|max:500',
+            'product_id'   => 'nullable|integer|exists:products,id',
             'status'       => 'sometimes|in:draft,published',
             'published_at' => 'nullable|date',
         ]);
